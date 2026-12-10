@@ -1,220 +1,174 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>EVE 생산 계산기</title>
+<title>EVE 생산 트리</title>
 <style>
 :root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#ddd;--ac:#1a6fd4;--sf:#f4f4f4}
 @media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--mut:#999;--bd:#333;--ac:#5aa2f0;--sf:#222}}
-body{font:14px system-ui,sans-serif;background:var(--bg);color:var(--fg);margin:0;padding:16px;max-width:1000px;margin:auto}
-h1{font-size:18px}h2{font-size:14px;margin:0 0 8px;color:var(--mut)}
-.box{background:var(--sf);border:1px solid var(--bd);border-radius:8px;padding:12px;margin-bottom:12px}
-.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+body{font:14px system-ui,sans-serif;background:var(--bg);color:var(--fg);margin:0 auto;padding:12px;max-width:900px}
+h1{font-size:18px}h2{font-size:13px;margin:10px 0 6px;color:var(--mut)}
+.box{background:var(--sf);border:1px solid var(--bd);border-radius:8px;padding:10px;margin-bottom:10px}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
 label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:2px}
-input,select,button{font:inherit;padding:6px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--fg)}
-button{background:var(--ac);color:#fff;border:0;cursor:pointer}
-table{width:100%;border-collapse:collapse}td,th{padding:4px 6px;border-bottom:1px solid var(--bd);text-align:right}
-td:first-child,th:first-child{text-align:left}.make{color:var(--ac)}.mut{color:var(--mut);font-size:12px}
-.wrap{overflow-x:auto}
+input,select,button{font:inherit;padding:5px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--fg);max-width:100%}
+button{background:var(--ac);color:#fff;border:0;cursor:pointer;padding:6px 14px}
+table{border-collapse:collapse;width:100%}td,th{padding:3px 5px;border-bottom:1px solid var(--bd);text-align:right}td:first-child,th:first-child{text-align:left}
+#dt input{width:64px}.mut{color:var(--mut);font-size:12px}
+.n{border-left:2px solid var(--bd);margin:5px 0 0 8px;padding-left:6px}
+.h{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.h b:last-child{margin-left:auto}
+.nm{cursor:pointer}.s{font-size:12px;color:var(--mut)}.s input{width:58px;padding:2px 4px}
 </style></head><body>
-<h1>EVE 생산 계산기 (리액션 → 최종 조립)</h1>
+<h1>EVE 생산 트리 (리액션 → 최종 조립)</h1>
 
-<div class="box"><h2>1. ESI 로그인 (선택) — 내 블루프린트 ME 자동 적용</h2>
-<div class="g">
-<label>Client ID<input id="cid" placeholder="개발자 포털에서 발급"></label>
-<label>&nbsp;<button id="login">EVE 로그인</button></label>
-</div>
-<div class="mut" id="auth">미로그인 · 개발자 포털에서 앱 등록 시 Callback URL = <span id="cb"></span>, 스코프 = esi-characters.read_blueprints.v1</div></div>
+<div class="box"><h2>ESI 로그인 (선택) — 내 블루프린트 ME 자동 적용</h2>
+<div class="g"><label>Client ID<input id="cid"></label><label>&nbsp;<button id="login">EVE 로그인</button></label></div>
+<div class="mut" id="auth">미로그인 · Callback URL = <span id="cb"></span> · 스코프 esi-characters.read_blueprints.v1</div></div>
 
-<div class="box"><h2>2. 작업 설정</h2>
+<div class="box"><h2>기본 설정</h2>
 <div class="g">
-<label>품목 이름(영문)<input id="item" value="Hurricane"></label>
-<label>수량(개)<input id="qty" type="number" value="10" min="1"></label>
-<label>성계<input id="sys" value="Isanamo"></label>
-<label>재료 구매 가격<select id="side"><option value="sell">Jita 매도 최저가</option><option value="buy">Jita 매수 최고가</option></select></label>
-<label>제품 판매 가격<select id="rev"><option value="buy">Jita 매수 최고가(즉시판매)</option><option value="sell">Jita 매도 최저가</option></select></label>
+<label>품목(영문명/ID)<input id="item" value="Lachesis"></label>
+<label>수량(개)<input id="qty" type="number" value="21" min="1"></label>
+<label>성계(영문명/ID)<input id="sys" value="Isanamo"></label>
+<label>노드 표시 가격<select id="side"><option value="sell">재료 매도가</option><option value="buy">재료 매수가</option></select></label>
 <label>판매세 %<input id="stax" type="number" step="0.01" value="3.6"></label>
 <label>브로커비 %<input id="brk" type="number" step="0.01" value="0"></label>
-<label>최종품 ME (%)<input id="me" type="number" value="10" min="0" max="10"></label>
-<label>하위 품목 ME (%)<input id="me2" type="number" value="10" min="0" max="10"></label>
-<label>작업 비용(설치비)<select id="jobOn"><option value="1">포함</option><option value="0">제외</option></select></label>
-<label>중간재 처리<select id="mk"><option value="1">구매 고정 외 전부 제작</option><option value="0">제작/구매 중 싼 쪽</option></select></label>
-<label style="grid-column:1/-1">항상 구매할 품목 (쉼표 구분, 영문)<input id="fb" value="Morphite, Construction Blocks, R.A.M.- Starship Tech, Helium Fuel Block, Nitrogen Fuel Block, Oxygen Fuel Block, Hydrogen Fuel Block"></label>
-<label>전체 트리 전개<select id="full"><option value="1">최종 생산 (하위 전부)</option><option value="0">단일 품목 (1단계)</option></select></label>
+<label>작업 비용(설치비)<select id="jobOn"><option value="0">제외</option><option value="1">포함</option></select></label>
+<label>올림 방식<select id="rnd"><option value="1">시트식(단계별)</option><option value="0">게임식(한 번)</option></select></label>
+<label>초기 상태<select id="full"><option value="1">하위 전부 제작</option><option value="0">1단계만 제작</option></select></label>
 <label>로그인 ME 사용<select id="useBp"><option value="1">사용</option><option value="0">안 함</option></select></label>
+<label style="grid-column:1/-1">처음부터 구매로 둘 품목 (쉼표, 영문)<input id="fb" value="Morphite, Construction Blocks, R.A.M.- Starship Tech, Helium Fuel Block, Nitrogen Fuel Block, Oxygen Fuel Block, Hydrogen Fuel Block"></label>
 </div>
-<h2 style="margin-top:12px">제조 건물</h2>
+<h2>작업 비용 (설치비 포함 시): 절감 % / 시설 세율 %</h2>
 <div class="g">
-<label>프리셋<select id="mb"></select></label>
-<label>재료 절감 %(건물+리그)<input id="mmat" type="number" step="0.1" value="1"></label>
-<label>미네랄 직접 제조(함선 선체) 재료 절감 %<input id="hmat" type="number" step="0.1" value="1"></label>
-<label>작업비 절감 %<input id="mcost" type="number" step="0.1" value="3"></label>
-<label>시설 세율 %<input id="mtax" type="number" step="0.1" value="1"></label>
+<label>제조 절감 %<input id="mc" type="number" step="0.1" value="3"></label><label>제조 세율 %<input id="mt" type="number" step="0.1" value="1"></label>
+<label>리액션 절감 %<input id="rc" type="number" step="0.1" value="0"></label><label>리액션 세율 %<input id="rt" type="number" step="0.1" value="1"></label>
 </div>
-<h2 style="margin-top:12px">리액션 건물</h2>
-<div class="g">
-<label>프리셋<select id="rb"></select></label>
-<label>재료 절감 %(건물+리그)<input id="rmat" type="number" step="0.1" value="0"></label>
-<label>작업비 절감 %<input id="rcost" type="number" step="0.1" value="0"></label>
-<label>시설 세율 %<input id="rtax" type="number" step="0.1" value="1"></label>
-</div>
-<p class="mut">프리셋은 대략값이며 실제 건물의 보너스·리그·세율로 직접 수정하세요. SCC 수수료 4%는 자동 포함됩니다.</p>
-<button id="go">계산</button> <span class="mut" id="log"></span></div>
+<h2>그룹별 기본값 (수정하면 해당 그룹 노드 전체에 적용, 노드별 수정도 가능)</h2>
+<table id="dt"></table>
+<p><button id="go">계산</button> <span class="mut" id="log"></span></p></div>
 
-<div class="box wrap" id="out" style="display:none"></div>
+<div class="box" id="pfbox" style="display:none"><div id="pf"></div><div id="er" style="color:#c33"></div></div>
+<div id="tree"></div>
 
 <script>
-const ESI='https://esi.evetech.net/latest',FW='https://www.fuzzwork.co.uk/blueprint/api/blueprint.php?typeid=',REG=10000002,STN=60003760;
-const $=id=>document.getElementById(id),fmt=n=>Math.round(n).toLocaleString('ko-KR'),log=m=>$('log').textContent=m;
-const PRE={'직접 입력':null,'Raitaru':[1,3],'Azbel':[1,4],'Sotiyo':[1,5],'Athanor':[0,0],'Tatara':[0,0],'NPC 스테이션':[0,0]};
-for(const s of ['mb','rb'])for(const k in PRE)$(s).add(new Option(k,k));
-$('mb').value='Raitaru';$('rb').value='Athanor';
-for(const [s,p] of [['mb','m'],['rb','r']])$(s).onchange=()=>{const v=PRE[$(s).value];if(v){$(p+'mat').value=v[0];$(p+'cost').value=v[1]}};
+const ESI='https://esi.evetech.net/latest',FW='https://www.fuzzwork.co.uk/blueprint/api/blueprint.php?typeid=',FM='https://market.fuzzwork.co.uk/aggregates/?station=60003760&types=',REG=10000002,STN=60003760;
+const $=i=>document.getElementById(i),fmt=n=>Math.round(n).toLocaleString('ko-KR'),log=m=>$('log').textContent=m;
 async function j(u,o){const r=await fetch(u,o);if(!r.ok)throw new Error(r.status+' '+u);return r.json()}
 const post=(p,b)=>j(ESI+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
-const st={errs:new Set(),topId:0,rec:{},price:{},owned:{},adj:null,idx:null,names:{}};
+const S={errs:new Set(),rec:{},P:{},owned:{},adj:null,idx:null,ix:{},top:0};let N=[],ROOT=null,J=0;
+const G={t:['최종품(T2)',3,1,4.56],c:['컴포넌트·기타 제조',10,1,4.56],h:['선체(미네랄 직접)',10,1,3.8],r:['리액션',0,0,2.4]};
+$('dt').innerHTML='<tr><th></th><th>ME%</th><th>역할%</th><th>리그%</th></tr>'+Object.entries(G).map(([g,v])=>`<tr><td>${v[0]}</td>${['me','ro','ri'].map((f,i)=>`<td><input type="number" step="any" data-g="${g}" data-f="${f}" value="${v[i+1]}"></td>`).join('')}</tr>`).join('');
+const dv=(g,f)=>+document.querySelector(`[data-g=${g}][data-f=${f}]`).value||0;
+$('dt').addEventListener('input',e=>{const d=e.target.dataset;if(!d.g)return;
+  for(const n of N)if(n.g===d.g){n[d.f]=+e.target.value||0;const el=$('i'+n.i+d.f);if(el)el.value=e.target.value}refresh()});
 
 /* ---------- SSO (PKCE) ---------- */
 const redirect=location.origin+location.pathname;$('cb').textContent=redirect;$('cid').value=localStorage.getItem('cid')||'';
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
-$('login').onclick=async()=>{
-  const cid=$('cid').value.trim();if(!cid)return alert('Client ID를 입력하세요');
-  localStorage.setItem('cid',cid);
-  const ver=b64(crypto.getRandomValues(new Uint8Array(32))),state=b64(crypto.getRandomValues(new Uint8Array(8)));
-  const ch=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ver)));
-  sessionStorage.setItem('ver',ver);sessionStorage.setItem('state',state);
-  location=`https://login.eveonline.com/v2/oauth/authorize/?response_type=code&redirect_uri=${encodeURIComponent(redirect)}&client_id=${cid}&scope=esi-characters.read_blueprints.v1&state=${state}&code_challenge=${ch}&code_challenge_method=S256`;
-};
-async function finishLogin(){
-  const q=new URLSearchParams(location.search);if(!q.get('code'))return;
-  history.replaceState({},'',redirect);
+$('login').onclick=async()=>{const cid=$('cid').value.trim();if(!cid)return alert('Client ID를 입력하세요');localStorage.setItem('cid',cid);
+  const ver=b64(crypto.getRandomValues(new Uint8Array(32))),st=b64(crypto.getRandomValues(new Uint8Array(8)));
+  const ch=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ver)));sessionStorage.setItem('ver',ver);sessionStorage.setItem('state',st);
+  location=`https://login.eveonline.com/v2/oauth/authorize/?response_type=code&redirect_uri=${encodeURIComponent(redirect)}&client_id=${cid}&scope=esi-characters.read_blueprints.v1&state=${st}&code_challenge=${ch}&code_challenge_method=S256`};
+async function finishLogin(){const q=new URLSearchParams(location.search);if(!q.get('code'))return;history.replaceState({},'',redirect);
   if(q.get('state')!==sessionStorage.getItem('state'))return $('auth').textContent='state 불일치';
-  try{
-    const t=await j('https://login.eveonline.com/v2/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+  try{const t=await j('https://login.eveonline.com/v2/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
       body:new URLSearchParams({grant_type:'authorization_code',code:q.get('code'),client_id:localStorage.getItem('cid'),code_verifier:sessionStorage.getItem('ver')})});
-    const p=JSON.parse(atob(t.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
-    const id=p.sub.split(':')[2];$('auth').textContent=`로그인됨: ${p.name} — 블루프린트 불러오는 중…`;
-    let page=1,pages=1;
-    while(page<=pages){const r=await fetch(`${ESI}/characters/${id}/blueprints/?page=${page}`,{headers:{Authorization:'Bearer '+t.access_token}});
-      pages=+r.headers.get('x-pages')||1;for(const b of await r.json())st.owned[b.type_id]=Math.max(st.owned[b.type_id]??-1,b.material_efficiency);page++}
-    $('auth').textContent=`로그인됨: ${p.name} · 블루프린트 ${Object.keys(st.owned).length}종 로드 (토큰 약 20분 유효)`;
-  }catch(e){$('auth').textContent='로그인 실패: '+e.message}
-}
+    const p=JSON.parse(atob(t.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))),id=p.sub.split(':')[2];
+    $('auth').textContent=`로그인됨: ${p.name} — 블루프린트 불러오는 중…`;let pg=1,pages=1;
+    while(pg<=pages){const r=await fetch(`${ESI}/characters/${id}/blueprints/?page=${pg}`,{headers:{Authorization:'Bearer '+t.access_token}});
+      pages=+r.headers.get('x-pages')||1;for(const b of await r.json())S.owned[b.type_id]=Math.max(S.owned[b.type_id]??-1,b.material_efficiency);pg++}
+    $('auth').textContent=`로그인됨: ${p.name} · 블루프린트 ${Object.keys(S.owned).length}종 (토큰 약 20분)`}catch(e){$('auth').textContent='로그인 실패: '+e.message}}
 
-/* ---------- data ---------- */
-async function recipe(pid){
-  if(pid in st.rec)return st.rec[pid];
-  let d;try{d=await j(FW+pid)}catch(e){st.errs.add('레시피 조회 실패('+pid+'): '+e.message);return st.rec[pid]=null}
-  const M=d.activityMaterials||{},P=d.activityProducts||{},T=d.activityTimes||{};
-  for(const a of ['11','1']){
-    if(!Array.isArray(M[a])||!M[a].length)continue;
-    const pr=(Array.isArray(P[a])?P[a]:[]).find(x=>+x.typeid===pid)||(Array.isArray(P[a])?P[a][0]:null);
-    return st.rec[pid]={act:a,out:+(pr&&pr.quantity)||1,time:+T[a]||0,
-      bp:+((d.blueprintDetails||{}).blueprintTypeID||d.blueprintTypeID||0),mats:M[a].map(m=>({id:+m.typeid,q:+m.quantity,name:m.name}))};
-  }
-  if(pid===st.topId)st.errs.add('응답에 재료 정보 없음: '+JSON.stringify(d).slice(0,200));
-  return st.rec[pid]=null;
-}
-async function price(pid,sd){
-  const side=sd||$('side').value,k=pid+side;if(k in st.price)return st.price[k];
-  let v=0;
-  try{
-    const u=`${ESI}/markets/${REG}/orders/?order_type=${side}&type_id=${pid}`,r=await fetch(u);
-    if(!r.ok)throw new Error(r.status);
-    const n=+r.headers.get('x-pages')||1;let o=await r.json();
-    if(n>1)for(const pg of await Promise.all(Array.from({length:n-1},(_,i)=>j(u+'&page='+(i+2)))))o=o.concat(pg);
-    const p=o.filter(x=>x.location_id===STN).map(x=>x.price);
-    if(p.length)v=side==='sell'?Math.min(...p):Math.max(...p);
-  }catch(e){st.errs.add('ESI 시장 조회 실패: '+e.message+' → Fuzzwork로 대체')}
-  if(!v)try{
-    const a=(await j(`https://market.fuzzwork.co.uk/aggregates/?station=${STN}&types=${pid}`))[pid];
-    if(a)v=+(side==='sell'?a.sell.min:a.buy.max)||0;
-  }catch(e){st.errs.add('Fuzzwork 시장 조회 실패: '+e.message)}
-  return st.price[k]=v;
-}
-const matQty=(b,runs,me,bonus)=>Math.max(runs,Math.ceil(+(b*runs*(1-me/100)*(1-bonus/100)).toFixed(2)));
-
-async function node(pid,qty,full,top,ctx){
-  const buy=qty*await price(pid),r=(top||!ctx.fb.has(pid))?await recipe(pid):null;
-  if(!r)return{pid,qty,cost:buy,buy,choice:'구매',kids:[]};
-  const m=r.act==='11'?'r':'m',v=id=>+$(m+id).value||0;
-  const runs=Math.ceil(qty/r.out);
-  const base=(top?+$('me').value:+$('me2').value)||0,me=r.act==='11'?0:(($('useBp').value==='1'&&st.owned[r.bp]!==undefined)?st.owned[r.bp]:base);
-  const hull=r.act==='1'&&r.mats.some(x=>x.id===34),mb=hull?(+$('hmat').value||0):v('mat');
-  let eiv=0;const kids=await Promise.all(r.mats.map(async x=>{
-    eiv+=(st.adj[x.id]||0)*x.q*runs;
-    const q=matQty(x.q,runs,me,mb);
-    return full?node(x.id,q,true,false,ctx):{pid:x.id,qty:q,cost:q*await price(x.id),choice:'구매',kids:[]};
-  }));
-  const idx=ctx.idx[r.act==='11'?'reaction':'manufacturing']||0;
-  const job=ctx.jobOn?eiv*idx*(1-v('cost')/100)+eiv*(v('tax')+4)/100:0;
-  const make=kids.reduce((s,k)=>s+k.cost,0)+job;
-  const useMake=top||(buy===0)||ctx.makeAll||make<buy;
-  return{pid,qty,runs,me,job,make,buy,cost:useMake?make:buy,choice:useMake?(r.act==='11'?'리액션':'제조'):'구매',kids:useMake?kids:[],rname:r.name};
-}
-
+/* ---------- 이름 → ID ---------- */
 async function resolve(v,kind){
   if(/^\d+$/.test(v))return{id:+v,name:v};
-  try{const r=await post('/universe/ids/',[v]);const l=kind==='type'?(r.inventory_types||r.types):r.systems;if(l&&l[0])return l[0]}catch(e){}
+  try{const r=await post('/universe/ids/',[v]),l=kind==='type'?(r.inventory_types||r.types):r.systems;if(l&&l[0])return l[0]}catch(e){}
   if(kind==='type')try{const f=await j('https://www.fuzzwork.co.uk/api/typeid.php?typename='+encodeURIComponent(v));if(+f.typeID>0)return{id:+f.typeID,name:f.typeName||v}}catch(e){}
-  try{const s=await j(`${ESI}/search/?categories=${kind==='type'?'inventory_type':'solar_system'}&strict=true&search=${encodeURIComponent(v)}`);const a=s.inventory_type||s.solar_system;if(a&&a[0])return{id:a[0],name:v}}catch(e){}
+  try{const s=await j(`${ESI}/search/?categories=${kind==='type'?'inventory_type':'solar_system'}&strict=true&search=${encodeURIComponent(v)}`),a=s.inventory_type||s.solar_system;if(a&&a[0])return{id:a[0],name:v}}catch(e){}
   if(kind==='system')try{const id=(await sysMap())[v.toLowerCase()];if(id)return{id,name:v}}catch(e){}
-  return null;
-}
-async function sysMap(){
-  try{const c=JSON.parse(localStorage.getItem('sysmap')||'null');if(c)return c}catch(e){}
-  log('성계 이름→ID 목록 만드는 중… (최초 1회)');
-  const ids=await j(ESI+'/universe/systems/'),m={},ch=[];
+  return null}
+async function sysMap(){try{const c=JSON.parse(localStorage.getItem('sysmap')||'null');if(c)return c}catch(e){}
+  log('성계 이름→ID 목록 만드는 중… (최초 1회)');const ids=await j(ESI+'/universe/systems/'),m={},ch=[];
   for(let i=0;i<ids.length;i+=1000)ch.push(ids.slice(i,i+1000));
   for(const r of await Promise.all(ch.map(c=>post('/universe/names/',c))))for(const n of r)m[n.name.toLowerCase()]=n.id;
-  try{localStorage.setItem('sysmap',JSON.stringify(m))}catch(e){}
-  return m;
-}
-/* ---------- run ---------- */
-async function run(){
-  try{
-    log('품목/성계 확인 중…');
-    const ids=await post('/universe/ids/',[$('item').value.trim(),$('sys').value.trim()]);
-    let it=(ids.inventory_types||ids.types||[])[0],sy=(ids.systems||[])[0];
-    if(!it)it=await resolve($('item').value.trim(),'type');
-    if(!sy)sy=await resolve($('sys').value.trim(),'system');
-    if(!it)return log('품목을 찾지 못했습니다. 품목 칸에 type ID(숫자)를 직접 넣어도 됩니다. ESI 응답: '+JSON.stringify(ids).slice(0,200));
-    if(!sy)return log('성계를 찾지 못했습니다. 성계 칸에 solar system ID(숫자)를 직접 넣어도 됩니다.');
-    if(!st.adj){log('조정가 로딩…');st.adj={};for(const p of await j(ESI+'/markets/prices/'))st.adj[p.type_id]=p.adjusted_price||0}
-    if(!st.idx){log('비용 지수 로딩…');st.idx={};for(const s of await j(ESI+'/industry/systems/')){st.idx[s.solar_system_id]={};for(const c of s.cost_indices)st.idx[s.solar_system_id][c.activity]=c.cost_index}}
-    log('레시피·가격 계산 중… (품목이 많으면 시간이 걸립니다)');
-    st.price={};st.rec={};st.errs.clear();st.topId=it.id;
-    const fb=new Set();
-    for(const n of $('fb').value.split(',').map(x=>x.trim()).filter(Boolean)){const t=await resolve(n,'type');if(t)fb.add(t.id);else st.errs.add('구매 고정 품목을 찾지 못함: '+n)}
-    const tree=await node(it.id,+$('qty').value||1,$('full').value==='1',true,{idx:st.idx[sy.id]||{},fb,jobOn:$('jobOn').value==='1',makeAll:$('mk').value==='1'});
-    const ids2=[];(function w(n){ids2.push(n.pid);n.kids.forEach(w)})(tree);
-    const nm=await post('/universe/names/',[...new Set(ids2)]);for(const n of nm)st.names[n.id]=n.name;
-    const rev=await price(it.id,$('rev').value);render(tree,it.name,sy.name,rev);log('완료');
-  }catch(e){log('오류: '+e.message)}
-}
-function render(t,iname,sname,rev){
-  let rows='',jobSum=0;
-  (function w(n,d){
-    if(n.job&&n.choice!=='구매')jobSum+=n.job;
-    const note=n.choice==='구매'?'':`${n.runs}런 · ME ${n.me} · 작업비 ${fmt(n.job)}`;
-    rows+=`<tr><td style="padding-left:${6+d*18}px">${st.names[n.pid]||n.pid}</td><td>${fmt(n.qty)}</td>
-      <td class="${n.choice==='구매'?'':'make'}">${n.choice}</td><td>${fmt(n.cost)}</td><td class="mut">${note}</td></tr>`;
-    n.kids.forEach(k=>w(k,d+1));
-  })(t,0);
-  const unit=t.cost/t.qty,R=rev*t.qty,tax=R*(+$('stax').value||0)/100,brk=R*(+$('brk').value||0)/100,profit=R-tax-brk-t.cost,mat=t.cost-jobSum;
-  const pc=profit>=0?'#2a9d4a':'#d33';
-  const pbox=`<table style="max-width:420px;margin-bottom:8px">
-  <tr><td>제품 판매 매출 (${fmt(rev)} × ${fmt(t.qty)})</td><td>${fmt(R)}</td></tr>
-  <tr><td>− 판매세</td><td>${fmt(tax)}</td></tr>
-  <tr><td>− 브로커비</td><td>${fmt(brk)}</td></tr>
-  <tr><td>− 재료비 (Jita 구매)</td><td>${fmt(mat)}</td></tr>
-  <tr><td>− 작업 비용 (세금·수수료 포함)</td><td>${fmt(jobSum)}</td></tr>
-  <tr><td><b>순이익</b></td><td style="color:${pc}"><b>${fmt(profit)} ISK</b></td></tr>
-  <tr><td>마진 / 개당 이익</td><td style="color:${pc}">${t.cost?(profit/t.cost*100).toFixed(1):0}% / ${fmt(profit/t.qty)}</td></tr></table>
-  ${rev?'':'<p style="color:#c33">⚠ 제품의 Jita 4-4 주문이 없어 매출이 0입니다.</p>'}`;
-  $('out').style.display='block';
-  $('out').innerHTML=`<h2>${iname} ×${fmt(t.qty)} @ ${sname}</h2>
-  ${pbox}
-  <table><tr><th>품목</th><th>수량</th><th>방식</th><th>비용</th><th>비고</th></tr>${rows}</table>
-  ${st.errs.size?`<p style="color:#c33">⚠ ${[...st.errs].slice(0,3).join('<br>')}</p>`:''}`;
-}
+  try{localStorage.setItem('sysmap',JSON.stringify(m))}catch(e){}return m}
+
+/* ---------- 레시피 / 가격 ---------- */
+function recipe(pid){return S.rec[pid]||(S.rec[pid]=(async()=>{
+  let d;try{d=await j(FW+pid)}catch(e){if(pid===S.top)S.errs.add('레시피 조회 실패: '+e.message);return null}
+  const M=d.activityMaterials||{},P=d.activityProducts||{};
+  for(const a of['11','1']){if(!Array.isArray(M[a])||!M[a].length)continue;const pa=Array.isArray(P[a])?P[a]:[],pr=pa.find(x=>+x.typeid===pid)||pa[0];
+    return{act:a,out:+(pr&&pr.quantity)||1,bp:+((d.blueprintDetails||{}).blueprintTypeID||d.blueprintTypeID||0),mats:M[a].map(m=>({id:+m.typeid,q:+m.quantity,name:m.name}))}}
+  if(pid===S.top)S.errs.add('응답에 재료 정보 없음: '+JSON.stringify(d).slice(0,200));return null})())}
+async function build(id,name,base,depth,top){const n={id,name,base,top,kids:[],res:{}},rec=await recipe(id);
+  if(rec&&depth<9){n.rec=rec;n.kids=await Promise.all(rec.mats.map(m=>build(m.id,m.name,m.q,depth+1,false)))}return n}
+async function pool(items,fn,k){const q=[...items];await Promise.all(Array.from({length:k},async()=>{while(q.length)await fn(q.shift())}))}
+async function prices(ids){const need=ids.filter(i=>!S.P[i]);
+  for(let i=0;i<need.length;i+=100){const c=need.slice(i,i+100);
+    try{const a=await j(FM+c.join(','));for(const id of c){const x=a[id];if(x)S.P[id]={sell:+x.sell.min||0,buy:+x.buy.max||0}}}catch(e){S.errs.add('Fuzzwork 시장 조회 실패: '+e.message)}}
+  await pool(need.filter(i=>!(S.P[i]&&(S.P[i].sell||S.P[i].buy))),async id=>{
+    try{const u=`${ESI}/markets/${REG}/orders/?order_type=all&type_id=${id}`,r=await fetch(u);if(!r.ok)throw new Error(r.status);
+      const n=+r.headers.get('x-pages')||1;let o=await r.json();
+      if(n>1)for(const pg of await Promise.all(Array.from({length:n-1},(_,i)=>j(u+'&page='+(i+2)))))o=o.concat(pg);
+      o=o.filter(x=>x.location_id===STN);const s=o.filter(x=>!x.is_buy_order).map(x=>x.price),b=o.filter(x=>x.is_buy_order).map(x=>x.price);
+      S.P[id]={sell:s.length?Math.min(...s):0,buy:b.length?Math.max(...b):0}}
+    catch(e){S.errs.add('ESI 시장 조회 실패: '+e.message);S.P[id]=S.P[id]||{sell:0,buy:0}}},6)}
+
+/* ---------- 계산 ---------- */
+function mq(b,runs,n){let x=b*runs;const c=v=>Math.ceil(+v.toFixed(4));
+  if($('rnd').value==='1'){x=c(x*(1-n.me/100));x=c(x*(1-n.ro/100));x=c(x*(1-n.ri/100))}
+  else x=c(x*(1-n.me/100)*(1-n.ro/100)*(1-n.ri/100));
+  return Math.max(runs,x)}
+function calc(n,qty,sd,act){
+  const buy=qty*((S.P[n.id]||{})[sd]||0),r={q:qty,buy,cost:buy};n.res[sd]=r;if(!n.rec)return buy;
+  const runs=Math.ceil(qty/n.rec.out),mk=act&&n.mode==='make';let eiv=0,sum=0;
+  for(const k of n.kids){eiv+=(S.adj[k.id]||0)*k.base*runs;sum+=calc(k,mq(k.base,runs,n),sd,mk)}
+  const re=n.rec.act==='11',a=re?'r':'m',v=f=>+$(a+f).value||0;
+  const job=$('jobOn').value==='1'?eiv*(S.ix[re?'reaction':'manufacturing']||0)*(1-v('c')/100)+eiv*(v('t')+4)/100:0;
+  r.runs=runs;r.job=job;r.make=sum+job;if(n.mode==='make'){r.cost=r.make;if(mk)J+=job}return r.cost}
+function refresh(){if(!ROOT)return;const side=$('side').value,out={};
+  for(const sd of['sell','buy']){J=0;const c=calc(ROOT,ROOT.q0,sd,true);out[sd]={c,j:J}}
+  for(const n of N){const r=n.res[side];if(!r)continue;$('q'+n.i).textContent=fmt(r.q);$('c'+n.i).textContent=fmt(r.cost);
+    const s=$('s'+n.i);if(s)s.textContent=`${r.runs}런 · 제작 ${fmt(r.make)} / 구매 ${fmt(r.buy)}${r.job?` · 작업비 ${fmt(r.job)}`:''}`;
+    $('k'+n.i).style.display=(n.mode==='buy'||n.col)?'none':''}
+  const q=ROOT.q0,P=S.P[ROOT.id]||{},tx=+$('stax').value||0,bk=+$('brk').value||0,rs=q*(P.sell||0),rb=q*(P.buy||0);
+  const cell=(c,rev)=>{const p=rev-rev*(tx+bk)/100-c;return `<td style="color:${p>=0?'#2a9d4a':'#d33'}"><b>${fmt(p)}</b><br><span class="mut">${c?(p/c*100).toFixed(1):0}%</span></td>`};
+  $('pf').innerHTML=`<table><tr><th>재료↓ 제품→</th><th>매도가 ${fmt(P.sell||0)}</th><th>매수가 ${fmt(P.buy||0)}</th></tr>
+  <tr><td>재료 매도가로 구매<br><span class="mut">비용 ${fmt(out.sell.c)} (작업비 ${fmt(out.sell.j)})</span></td>${cell(out.sell.c,rs)}${cell(out.sell.c,rb)}</tr>
+  <tr><td>재료 매수가로 구매<br><span class="mut">비용 ${fmt(out.buy.c)} (작업비 ${fmt(out.buy.j)})</span></td>${cell(out.buy.c,rs)}${cell(out.buy.c,rb)}</tr></table>
+  <p class="mut">수량 ${fmt(q)} · 순이익 = 매출 − 판매세·브로커비 ${tx+bk}% − 비용${P.sell||P.buy?'':' · ⚠ 제품 Jita 주문 없음'}</p>`;
+  $('er').innerHTML=[...S.errs].slice(0,4).map(e=>'⚠ '+e).join('<br>')}
+
+/* ---------- 트리 UI ---------- */
+function init(n,par,full,fb){n.i=N.push(n)-1;
+  if(n.rec){n.g=n.top?'t':n.rec.act==='11'?'r':(n.rec.mats.some(m=>m.id===34)?'h':'c');
+    const o=$('useBp').value==='1'?S.owned[n.rec.bp]:undefined;n.me=o!==undefined?o:dv(n.g,'me');n.ro=dv(n.g,'ro');n.ri=dv(n.g,'ri')}
+  n.mode=n.top?'make':(fb.has(n.id)||(!full&&par&&par.top))?'buy':'make';n.kids.forEach(k=>init(k,n,full,fb))}
+function html(n){const e=n.rec,L={me:'ME',ro:'역할',ri:'리그'};
+  return `<div class="n"><div class="h"><b class="nm" data-t="${n.i}">${n.kids.length?'▾ ':''}${n.name||n.id}</b> ×<i id="q${n.i}"></i>
+  ${e&&!n.top?`<select data-i="${n.i}" data-k="mode" id="m${n.i}"><option value="make">제작</option><option value="buy">구매</option></select>`:`<span class="mut">${e?'제작':'구매'}</span>`}
+  <b id="c${n.i}"></b></div>
+  ${e?`<div class="s"><span id="s${n.i}"></span><br>${['me','ro','ri'].map(f=>`${L[f]}<input type="number" step="any" id="i${n.i}${f}" data-i="${n.i}" data-k="${f}" value="${n[f]}">`).join(' ')}</div>`:''}
+  <div id="k${n.i}">${n.kids.map(html).join('')}</div></div>`}
+$('tree').addEventListener('input',e=>{const d=e.target.dataset;if(d.i===undefined)return;N[d.i][d.k]=d.k==='mode'?e.target.value:(+e.target.value||0);refresh()});
+$('tree').addEventListener('click',e=>{const d=e.target.dataset;if(d.t===undefined)return;const n=N[d.t];n.col=!n.col;
+  e.target.textContent=(n.col?'▸ ':'▾ ')+(n.name||n.id);refresh()});
+
+/* ---------- 실행 ---------- */
+async function run(){try{
+  S.errs.clear();S.rec={};N=[];ROOT=null;$('tree').innerHTML='';$('pfbox').style.display='none';
+  log('품목/성계 확인 중…');
+  const it=await resolve($('item').value.trim(),'type');if(!it)return log('품목을 찾지 못했습니다. 영문 정확명 또는 type ID를 입력하세요.');
+  const sy=await resolve($('sys').value.trim(),'system');if(!sy)return log('성계를 찾지 못했습니다. 영문명 또는 ID를 입력하세요.');
+  if(!S.adj){log('조정가 로딩…');S.adj={};for(const p of await j(ESI+'/markets/prices/'))S.adj[p.type_id]=p.adjusted_price||0}
+  if(!S.idx){log('비용 지수 로딩…');S.idx={};for(const s of await j(ESI+'/industry/systems/')){S.idx[s.solar_system_id]={};for(const c of s.cost_indices)S.idx[s.solar_system_id][c.activity]=c.cost_index}}
+  S.ix=S.idx[sy.id]||{};
+  const fb=new Set();await Promise.all($('fb').value.split(',').map(x=>x.trim()).filter(Boolean).map(async x=>{const t=await resolve(x,'type');if(t)fb.add(t.id);else S.errs.add('구매 고정 품목을 찾지 못함: '+x)}));
+  S.top=it.id;log('레시피 전개 중…');ROOT=await build(it.id,it.name,1,0,true);ROOT.q0=+$('qty').value||1;
+  init(ROOT,null,$('full').value==='1',fb);
+  const miss=[...new Set(N.filter(n=>!n.name).map(n=>n.id))];
+  if(miss.length)try{for(const r of await post('/universe/names/',miss))N.forEach(n=>{if(n.id===r.id)n.name=r.name})}catch(e){}
+  log(`가격 조회 중… (${N.length}개 노드)`);await prices([...new Set(N.map(n=>n.id))]);
+  $('tree').innerHTML=html(ROOT);N.forEach(n=>{const m=$('m'+n.i);if(m)m.value=n.mode});
+  $('pfbox').style.display='block';refresh();log('완료')}catch(e){log('오류: '+e.message)}}
 $('go').onclick=run;finishLogin();
 </script></body></html>
