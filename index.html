@@ -128,18 +128,23 @@ async function node(pid,qty,full,top,ctx){
   return{pid,qty,runs,me,job,make,buy,cost:useMake?make:buy,choice:useMake?(r.act==='11'?'리액션':'제조'):'구매',kids:useMake?kids:[],rname:r.name};
 }
 
+async function resolve(v,kind){
+  if(/^\d+$/.test(v))return{id:+v,name:v};
+  try{const r=await post('/universe/ids/',[v]);const l=kind==='type'?(r.inventory_types||r.types):r.systems;if(l&&l[0])return l[0]}catch(e){}
+  if(kind==='type')try{const f=await j('https://www.fuzzwork.co.uk/api/typeid.php?typename='+encodeURIComponent(v));if(+f.typeID>0)return{id:+f.typeID,name:f.typeName||v}}catch(e){}
+  try{const s=await j(`${ESI}/search/?categories=${kind==='type'?'inventory_type':'solar_system'}&strict=true&search=${encodeURIComponent(v)}`);const a=s.inventory_type||s.solar_system;if(a&&a[0])return{id:a[0],name:v}}catch(e){}
+  return null;
+}
 /* ---------- run ---------- */
 async function run(){
   try{
     log('품목/성계 확인 중…');
     const ids=await post('/universe/ids/',[$('item').value.trim(),$('sys').value.trim()]);
-    let it=(ids.inventory_types||ids.types||[])[0];const sy=(ids.systems||[])[0];
-    if(!it){
-      try{const s=await j(`${ESI}/search/?categories=inventory_type&strict=true&search=${encodeURIComponent($('item').value.trim())}`);
-        if((s.inventory_type||[]).length)it={id:s.inventory_type[0],name:$('item').value.trim()}}catch(e){}
-    }
-    if(!it)return log('품목을 찾지 못했습니다. ESI 응답: '+JSON.stringify(ids).slice(0,300));
-    if(!sy)return log('성계를 찾지 못했습니다. ESI 응답: '+JSON.stringify(ids).slice(0,300));
+    let it=(ids.inventory_types||ids.types||[])[0],sy=(ids.systems||[])[0];
+    if(!it)it=await resolve($('item').value.trim(),'type');
+    if(!sy)sy=await resolve($('sys').value.trim(),'system');
+    if(!it)return log('품목을 찾지 못했습니다. 품목 칸에 type ID(숫자)를 직접 넣어도 됩니다. ESI 응답: '+JSON.stringify(ids).slice(0,200));
+    if(!sy)return log('성계를 찾지 못했습니다. 성계 칸에 solar system ID(숫자)를 직접 넣어도 됩니다.');
     if(!st.adj){log('조정가 로딩…');st.adj={};for(const p of await j(ESI+'/markets/prices/'))st.adj[p.type_id]=p.adjusted_price||0}
     if(!st.idx){log('비용 지수 로딩…');st.idx={};for(const s of await j(ESI+'/industry/systems/')){st.idx[s.solar_system_id]={};for(const c of s.cost_indices)st.idx[s.solar_system_id][c.activity]=c.cost_index}}
     log('레시피·가격 계산 중… (품목이 많으면 시간이 걸립니다)');
