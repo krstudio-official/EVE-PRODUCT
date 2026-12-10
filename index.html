@@ -16,7 +16,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 5px;border-bottom:1p
 #tree{overflow-x:auto;padding:4px 0 12px}
 .bi{display:flex;align-items:center;position:relative;padding:5px 0;width:max-content}
 .bn{flex:none;width:178px;box-sizing:border-box;border:1px solid var(--bd);border-left:5px solid var(--ac);border-radius:8px;background:var(--sf);padding:6px;font-size:12px;display:flex;flex-direction:column;gap:3px}
-.bn.t{border-left-color:#e0a020}.bn.r{border-left-color:#9b59d0}.bn.l{border-left-color:#888}.bn.b{opacity:.7}
+.bn.t{border-left-color:#e0a020}.bn.r{border-left-color:#9b59d0}.bn.rb{border-left-color:#d0599b}.bn.l{border-left-color:#888}.bn.b{opacity:.7}
 .bn .nm{cursor:pointer;word-break:break-word}.bn select{padding:2px}.bn .row{display:flex;justify-content:space-between;gap:4px}
 .bn .s{font-size:11px;color:var(--mut);white-space:pre-line}
 .e{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}.e label{font-size:10px}.e input{width:100%;box-sizing:border-box;padding:2px}
@@ -56,7 +56,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 5px;border-bottom:1p
 <p><button id="go">계산</button> <span class="mut" id="log"></span></p></div>
 
 <div class="box" id="pfbox" style="display:none"><div id="pf"></div><div id="er" style="color:#c33"></div></div>
-<p class="mut">블록 이름을 누르면 하위가 접히고, 좌우로 스크롤해서 하위 단계를 볼 수 있습니다. 노란색 = 최종품, 파랑 = 제조, 보라 = 리액션, 회색 = 원자재.</p>
+<p class="mut">블록 이름을 누르면 하위가 접히고, 좌우로 스크롤해서 하위 단계를 볼 수 있습니다. 노란색 = 최종품, 파랑 = 제조, 보라 = 리액션 A(컴포넌트용 소재), 분홍 = 리액션 B(그 재료), 회색 = 구매(문 마이닝 정제재·미네랄 등).</p>
 <div id="tree"></div>
 
 <script>
@@ -65,7 +65,7 @@ const $=i=>document.getElementById(i),fmt=n=>Math.round(n).toLocaleString('ko-KR
 async function j(u,o){const r=await fetch(u,o);if(!r.ok)throw new Error(r.status+' '+u);return r.json()}
 const post=(p,b)=>j(ESI+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 const S={errs:new Set(),rec:{},P:{},owned:{},adj:null,idx:null,ix:{},top:0};let N=[],ROOT=null,J=0;
-const G={t:['최종품(T2)',3,1,4.56],c:['컴포넌트·기타 제조',10,1,4.56],h:['선체(미네랄 직접)',10,1,3.8],r:['리액션',0,0,2.4]};
+const G={t:['최종품(T2)',3,1,4.56],c:['컴포넌트·기타 제조',10,1,4.56],h:['선체(미네랄 직접)',10,1,3.8],a:['리액션 A: T2 컴포넌트용 소재',0,0,2.4],b:['리액션 B: 소재의 재료',0,0,2.4]};
 $('dt').innerHTML='<tr><th></th><th>ME%</th><th>역할%</th><th>리그%</th></tr>'+Object.entries(G).map(([g,v])=>`<tr><td>${v[0]}</td>${['me','ro','ri'].map((f,i)=>`<td><input type="number" step="any" data-g="${g}" data-f="${f}" value="${v[i+1]}"></td>`).join('')}</tr>`).join('');
 const dv=(g,f)=>+document.querySelector(`[data-g=${g}][data-f=${f}]`).value||0;
 $('dt').addEventListener('input',e=>{const d=e.target.dataset;if(!d.g)return;
@@ -150,12 +150,12 @@ function refresh(){if(!ROOT)return;const side=$('side').value,out={};
 
 /* ---------- 트리 UI ---------- */
 function init(n,par,full,fb){n.i=N.push(n)-1;
-  if(n.rec){n.g=n.top?'t':n.rec.act==='11'?'r':(n.rec.mats.some(m=>m.id===34)?'h':'c');
+  if(n.rec){n.g=n.top?'t':n.rec.act==='11'?(par&&par.rec&&par.rec.act==='11'?'b':'a'):(n.rec.mats.some(m=>m.id===34)?'h':'c');
     const o=$('useBp').value==='1'?S.owned[n.rec.bp]:undefined;n.me=o!==undefined?o:dv(n.g,'me');n.ro=dv(n.g,'ro');n.ri=dv(n.g,'ri')}
   n.mode=n.top?'make':(fb.has(n.id)||(!full&&par&&par.top))?'buy':'make';n.kids.forEach(k=>init(k,n,full,fb))}
-function html(n){const e=n.rec,L={me:'ME',ro:'역할',ri:'리그'},cl=n.top?'t':!e?'l':e.act==='11'?'r':'';
+function html(n){const e=n.rec,L={me:'ME',ro:'역할',ri:'리그'},cl=n.top?'t':!e?'l':e.act==='11'?(n.g==='b'?'rb':'r'):'',tag={a:'리액션 A',b:'리액션 B'}[n.g]||'';
   return `<div class="bi"><div class="bn ${cl}" id="b${n.i}"><b class="nm" data-t="${n.i}">${n.kids.length?'▾ ':''}${n.name||n.id}</b>
-  <div class="row"><span>×<i id="q${n.i}"></i></span><b id="c${n.i}"></b></div>
+  <div class="row"><span>×<i id="q${n.i}"></i> <span class="mut">${tag}</span></span><b id="c${n.i}"></b></div>
   ${e&&!n.top?`<select data-i="${n.i}" data-k="mode" id="m${n.i}"><option value="make">제작</option><option value="buy">구매</option></select>`:`<span class="mut">${e?'최종 제작':'구매'}</span>`}
   ${e?`<div class="s" id="s${n.i}"></div><div class="e">${['me','ro','ri'].map(f=>`<label>${L[f]}<input type="number" step="any" id="i${n.i}${f}" data-i="${n.i}" data-k="${f}" value="${n[f]}"></label>`).join('')}</div>`:''}</div>
   ${n.kids.length?`<div class="bc" id="k${n.i}">${n.kids.map(html).join('')}</div>`:''}</div>`}
