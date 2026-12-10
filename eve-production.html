@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EVE 생산 계산기</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#ddd;--ac:#1a6fd4;--sf:#f4f4f4}
+@media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--mut:#999;--bd:#333;--ac:#5aa2f0;--sf:#222}}
+body{font:14px system-ui,sans-serif;background:var(--bg);color:var(--fg);margin:0;padding:16px;max-width:1000px;margin:auto}
+h1{font-size:18px}h2{font-size:14px;margin:0 0 8px;color:var(--mut)}
+.box{background:var(--sf);border:1px solid var(--bd);border-radius:8px;padding:12px;margin-bottom:12px}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:2px}
+input,select,button{font:inherit;padding:6px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--fg)}
+button{background:var(--ac);color:#fff;border:0;cursor:pointer}
+table{width:100%;border-collapse:collapse}td,th{padding:4px 6px;border-bottom:1px solid var(--bd);text-align:right}
+td:first-child,th:first-child{text-align:left}.make{color:var(--ac)}.mut{color:var(--mut);font-size:12px}
+.wrap{overflow-x:auto}
+</style></head><body>
+<h1>EVE 생산 계산기 (리액션 → 최종 조립)</h1>
+
+<div class="box"><h2>1. ESI 로그인 (선택) — 내 블루프린트 ME 자동 적용</h2>
+<div class="g">
+<label>Client ID<input id="cid" placeholder="개발자 포털에서 발급"></label>
+<label>&nbsp;<button id="login">EVE 로그인</button></label>
+</div>
+<div class="mut" id="auth">미로그인 · 개발자 포털에서 앱 등록 시 Callback URL = <span id="cb"></span>, 스코프 = esi-characters.read_blueprints.v1</div></div>
+
+<div class="box"><h2>2. 작업 설정</h2>
+<div class="g">
+<label>품목 이름(영문)<input id="item" value="Hurricane"></label>
+<label>수량(개)<input id="qty" type="number" value="10" min="1"></label>
+<label>성계<input id="sys" value="Isanamo"></label>
+<label>가격 기준<select id="side"><option value="sell">Jita 매도 최저가</option><option value="buy">Jita 매수 최고가</option></select></label>
+<label>ME (수동, %)<input id="me" type="number" value="10" min="0" max="10"></label>
+<label>전체 트리 전개<select id="full"><option value="1">최종 생산 (하위 전부)</option><option value="0">단일 품목 (1단계)</option></select></label>
+<label>로그인 ME 사용<select id="useBp"><option value="1">사용</option><option value="0">안 함</option></select></label>
+</div>
+<h2 style="margin-top:12px">제조 건물</h2>
+<div class="g">
+<label>프리셋<select id="mb"></select></label>
+<label>재료 절감 %(건물+리그)<input id="mmat" type="number" step="0.1" value="1"></label>
+<label>작업비 절감 %<input id="mcost" type="number" step="0.1" value="3"></label>
+<label>시설 세율 %<input id="mtax" type="number" step="0.1" value="1"></label>
+</div>
+<h2 style="margin-top:12px">리액션 건물</h2>
+<div class="g">
+<label>프리셋<select id="rb"></select></label>
+<label>재료 절감 %(건물+리그)<input id="rmat" type="number" step="0.1" value="0"></label>
+<label>작업비 절감 %<input id="rcost" type="number" step="0.1" value="0"></label>
+<label>시설 세율 %<input id="rtax" type="number" step="0.1" value="1"></label>
+</div>
+<p class="mut">프리셋은 대략값이며 실제 건물의 보너스·리그·세율로 직접 수정하세요. SCC 수수료 4%는 자동 포함됩니다.</p>
+<button id="go">계산</button> <span class="mut" id="log"></span></div>
+
+<div class="box wrap" id="out" style="display:none"></div>
+
+<script>
+const ESI='https://esi.evetech.net/latest',FW='https://www.fuzzwork.co.uk/blueprint/api/blueprint.php?typeid=',REG=10000002,STN=60003760;
+const $=id=>document.getElementById(id),fmt=n=>Math.round(n).toLocaleString('ko-KR'),log=m=>$('log').textContent=m;
+const PRE={'직접 입력':null,'Raitaru':[1,3],'Azbel':[1,4],'Sotiyo':[1,5],'Athanor':[0,0],'Tatara':[0,0],'NPC 스테이션':[0,0]};
+for(const s of ['mb','rb'])for(const k in PRE)$(s).add(new Option(k,k));
+$('mb').value='Raitaru';$('rb').value='Athanor';
+for(const [s,p] of [['mb','m'],['rb','r']])$(s).onchange=()=>{const v=PRE[$(s).value];if(v){$(p+'mat').value=v[0];$(p+'cost').value=v[1]}};
+async function j(u,o){const r=await fetch(u,o);if(!r.ok)throw new Error(r.status+' '+u);return r.json()}
+const post=(p,b)=>j(ESI+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+const st={rec:{},price:{},owned:{},adj:null,idx:null,names:{}};
+
+/* ---------- SSO (PKCE) ---------- */
+const redirect=location.origin+location.pathname;$('cb').textContent=redirect;$('cid').value=localStorage.getItem('cid')||'';
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
+$('login').onclick=async()=>{
+  const cid=$('cid').value.trim();if(!cid)return alert('Client ID를 입력하세요');
+  localStorage.setItem('cid',cid);
+  const ver=b64(crypto.getRandomValues(new Uint8Array(32))),state=b64(crypto.getRandomValues(new Uint8Array(8)));
+  const ch=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ver)));
+  sessionStorage.setItem('ver',ver);sessionStorage.setItem('state',state);
+  location=`https://login.eveonline.com/v2/oauth/authorize/?response_type=code&redirect_uri=${encodeURIComponent(redirect)}&client_id=${cid}&scope=esi-characters.read_blueprints.v1&state=${state}&code_challenge=${ch}&code_challenge_method=S256`;
+};
+async function finishLogin(){
+  const q=new URLSearchParams(location.search);if(!q.get('code'))return;
+  history.replaceState({},'',redirect);
+  if(q.get('state')!==sessionStorage.getItem('state'))return $('auth').textContent='state 불일치';
+  try{
+    const t=await j('https://login.eveonline.com/v2/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({grant_type:'authorization_code',code:q.get('code'),client_id:localStorage.getItem('cid'),code_verifier:sessionStorage.getItem('ver')})});
+    const p=JSON.parse(atob(t.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+    const id=p.sub.split(':')[2];$('auth').textContent=`로그인됨: ${p.name} — 블루프린트 불러오는 중…`;
+    let page=1,pages=1;
+    while(page<=pages){const r=await fetch(`${ESI}/characters/${id}/blueprints/?page=${page}`,{headers:{Authorization:'Bearer '+t.access_token}});
+      pages=+r.headers.get('x-pages')||1;for(const b of await r.json())st.owned[b.type_id]=Math.max(st.owned[b.type_id]??-1,b.material_efficiency);page++}
+    $('auth').textContent=`로그인됨: ${p.name} · 블루프린트 ${Object.keys(st.owned).length}종 로드 (토큰 약 20분 유효)`;
+  }catch(e){$('auth').textContent='로그인 실패: '+e.message}
+}
+
+/* ---------- data ---------- */
+async function recipe(pid){
+  if(pid in st.rec)return st.rec[pid];
+  let d;try{d=await j(FW+pid)}catch(e){return st.rec[pid]=null}
+  const M=d.activityMaterials||{},P=d.activityProducts||{},T=d.activityTimes||{};
+  for(const a of ['11','1']){
+    const pr=(P[a]||[]).find(x=>+x.typeid===pid);
+    if(pr&&(M[a]||[]).length)return st.rec[pid]={act:a,out:+pr.quantity||1,time:+T[a]||0,
+      bp:+((d.blueprintDetails||{}).blueprintTypeID||d.blueprintTypeID||0),mats:M[a].map(m=>({id:+m.typeid,q:+m.quantity,name:m.name}))};
+  }
+  return st.rec[pid]=null;
+}
+async function price(pid){
+  const side=$('side').value,k=pid+side;if(k in st.price)return st.price[k];
+  try{const o=(await j(`${ESI}/markets/${REG}/orders/?order_type=${side}&type_id=${pid}`)).filter(x=>x.location_id===STN).map(x=>x.price);
+    return st.price[k]=o.length?(side==='sell'?Math.min(...o):Math.max(...o)):0}catch(e){return st.price[k]=0}
+}
+const matQty=(b,runs,me,bonus)=>Math.max(runs,Math.ceil(+(b*runs*(1-me/100)*(1-bonus/100)).toFixed(2)));
+
+async function node(pid,qty,full,top,ctx){
+  const buy=qty*await price(pid),r=await recipe(pid);
+  if(!r)return{pid,qty,cost:buy,buy,choice:'구매',kids:[]};
+  const m=r.act==='11'?'r':'m',v=id=>+$(m+id).value||0;
+  const runs=Math.ceil(qty/r.out);
+  const me=r.act==='11'?0:(($('useBp').value==='1'&&st.owned[r.bp]!==undefined)?st.owned[r.bp]:+$('me').value||0);
+  let eiv=0;const kids=await Promise.all(r.mats.map(async x=>{
+    eiv+=(st.adj[x.id]||0)*x.q*runs;
+    const q=matQty(x.q,runs,me,v('mat'));
+    return full?node(x.id,q,true,false,ctx):{pid:x.id,qty:q,cost:q*await price(x.id),choice:'구매',kids:[]};
+  }));
+  const idx=ctx.idx[r.act==='11'?'reaction':'manufacturing']||0;
+  const job=eiv*idx*(1-v('cost')/100)+eiv*(v('tax')+4)/100;
+  const make=kids.reduce((s,k)=>s+k.cost,0)+job;
+  const useMake=top||(buy===0)||make<buy;
+  return{pid,qty,runs,me,job,make,buy,cost:useMake?make:buy,choice:useMake?(r.act==='11'?'리액션':'제조'):'구매',kids:useMake?kids:[],rname:r.name};
+}
+
+/* ---------- run ---------- */
+async function run(){
+  try{
+    log('품목/성계 확인 중…');
+    const ids=await post('/universe/ids/',[$('item').value.trim(),$('sys').value.trim()]);
+    const it=(ids.inventory_types||[])[0],sy=(ids.systems||[])[0];
+    if(!it)return log('품목을 찾지 못했습니다(영문 정확명).');if(!sy)return log('성계를 찾지 못했습니다.');
+    if(!st.adj){log('조정가 로딩…');st.adj={};for(const p of await j(ESI+'/markets/prices/'))st.adj[p.type_id]=p.adjusted_price||0}
+    if(!st.idx){log('비용 지수 로딩…');st.idx={};for(const s of await j(ESI+'/industry/systems/')){st.idx[s.solar_system_id]={};for(const c of s.cost_indices)st.idx[s.solar_system_id][c.activity]=c.cost_index}}
+    log('레시피·가격 계산 중… (품목이 많으면 시간이 걸립니다)');
+    st.price={};
+    const tree=await node(it.id,+$('qty').value||1,$('full').value==='1',true,{idx:st.idx[sy.id]||{}});
+    const ids2=[];(function w(n){ids2.push(n.pid);n.kids.forEach(w)})(tree);
+    const nm=await post('/universe/names/',[...new Set(ids2)]);for(const n of nm)st.names[n.id]=n.name;
+    render(tree,it.name,sy.name);log('완료');
+  }catch(e){log('오류: '+e.message)}
+}
+function render(t,iname,sname){
+  let rows='',jobSum=0;
+  (function w(n,d){
+    if(n.job&&n.choice!=='구매')jobSum+=n.job;
+    const note=n.choice==='구매'?'':`${n.runs}런 · ME ${n.me} · 작업비 ${fmt(n.job)}`;
+    rows+=`<tr><td style="padding-left:${6+d*18}px">${st.names[n.pid]||n.pid}</td><td>${fmt(n.qty)}</td>
+      <td class="${n.choice==='구매'?'':'make'}">${n.choice}</td><td>${fmt(n.cost)}</td><td class="mut">${note}</td></tr>`;
+    n.kids.forEach(k=>w(k,d+1));
+  })(t,0);
+  const unit=t.cost/t.qty;
+  $('out').style.display='block';
+  $('out').innerHTML=`<h2>${iname} ×${fmt(t.qty)} @ ${sname}</h2>
+  <p>총 원가 <b>${fmt(t.cost)} ISK</b> · 개당 <b>${fmt(unit)}</b> · Jita 구매가 ${fmt(t.buy)} · 작업비 합계 ${fmt(jobSum)}</p>
+  <table><tr><th>품목</th><th>수량</th><th>방식</th><th>비용</th><th>비고</th></tr>${rows}</table>
+  <p class="mut">가격 0 = Jita 4-4 주문 없음. 잉여 재료 재사용, 판매세/브로커비는 미반영.</p>`;
+}
+$('go').onclick=run;finishLogin();
+</script></body></html>
