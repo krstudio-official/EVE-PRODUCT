@@ -29,7 +29,10 @@ td:first-child,th:first-child{text-align:left}.make{color:var(--ac)}.mut{color:v
 <label>품목 이름(영문)<input id="item" value="Hurricane"></label>
 <label>수량(개)<input id="qty" type="number" value="10" min="1"></label>
 <label>성계<input id="sys" value="Isanamo"></label>
-<label>가격 기준<select id="side"><option value="sell">Jita 매도 최저가</option><option value="buy">Jita 매수 최고가</option></select></label>
+<label>재료 구매 가격<select id="side"><option value="sell">Jita 매도 최저가</option><option value="buy">Jita 매수 최고가</option></select></label>
+<label>제품 판매 가격<select id="rev"><option value="buy">Jita 매수 최고가(즉시판매)</option><option value="sell">Jita 매도 최저가</option></select></label>
+<label>판매세 %<input id="stax" type="number" step="0.01" value="4.5"></label>
+<label>브로커비 %<input id="brk" type="number" step="0.01" value="0"></label>
 <label>ME (수동, %)<input id="me" type="number" value="10" min="0" max="10"></label>
 <label>전체 트리 전개<select id="full"><option value="1">최종 생산 (하위 전부)</option><option value="0">단일 품목 (1단계)</option></select></label>
 <label>로그인 ME 사용<select id="useBp"><option value="1">사용</option><option value="0">안 함</option></select></label>
@@ -105,8 +108,8 @@ async function recipe(pid){
   if(pid===st.topId)st.errs.add('응답에 재료 정보 없음: '+JSON.stringify(d).slice(0,200));
   return st.rec[pid]=null;
 }
-async function price(pid){
-  const side=$('side').value,k=pid+side;if(k in st.price)return st.price[k];
+async function price(pid,sd){
+  const side=sd||$('side').value,k=pid+side;if(k in st.price)return st.price[k];
   try{const o=(await j(`${ESI}/markets/${REG}/orders/?order_type=${side}&type_id=${pid}`)).filter(x=>x.location_id===STN).map(x=>x.price);
     return st.price[k]=o.length?(side==='sell'?Math.min(...o):Math.max(...o)):0}catch(e){return st.price[k]=0}
 }
@@ -154,10 +157,10 @@ async function run(){
     const tree=await node(it.id,+$('qty').value||1,$('full').value==='1',true,{idx:st.idx[sy.id]||{}});
     const ids2=[];(function w(n){ids2.push(n.pid);n.kids.forEach(w)})(tree);
     const nm=await post('/universe/names/',[...new Set(ids2)]);for(const n of nm)st.names[n.id]=n.name;
-    render(tree,it.name,sy.name);log('완료');
+    const rev=await price(it.id,$('rev').value);render(tree,it.name,sy.name,rev);log('완료');
   }catch(e){log('오류: '+e.message)}
 }
-function render(t,iname,sname){
+function render(t,iname,sname,rev){
   let rows='',jobSum=0;
   (function w(n,d){
     if(n.job&&n.choice!=='구매')jobSum+=n.job;
@@ -166,10 +169,20 @@ function render(t,iname,sname){
       <td class="${n.choice==='구매'?'':'make'}">${n.choice}</td><td>${fmt(n.cost)}</td><td class="mut">${note}</td></tr>`;
     n.kids.forEach(k=>w(k,d+1));
   })(t,0);
-  const unit=t.cost/t.qty;
+  const unit=t.cost/t.qty,R=rev*t.qty,tax=R*(+$('stax').value||0)/100,brk=R*(+$('brk').value||0)/100,profit=R-tax-brk-t.cost,mat=t.cost-jobSum;
+  const pc=profit>=0?'#2a9d4a':'#d33';
+  const pbox=`<table style="max-width:420px;margin-bottom:8px">
+  <tr><td>제품 판매 매출 (${fmt(rev)} × ${fmt(t.qty)})</td><td>${fmt(R)}</td></tr>
+  <tr><td>− 판매세</td><td>${fmt(tax)}</td></tr>
+  <tr><td>− 브로커비</td><td>${fmt(brk)}</td></tr>
+  <tr><td>− 재료비 (Jita 구매)</td><td>${fmt(mat)}</td></tr>
+  <tr><td>− 작업 비용 (세금·수수료 포함)</td><td>${fmt(jobSum)}</td></tr>
+  <tr><td><b>순이익</b></td><td style="color:${pc}"><b>${fmt(profit)} ISK</b></td></tr>
+  <tr><td>마진 / 개당 이익</td><td style="color:${pc}">${t.cost?(profit/t.cost*100).toFixed(1):0}% / ${fmt(profit/t.qty)}</td></tr></table>
+  ${rev?'':'<p style="color:#c33">⚠ 제품의 Jita 4-4 주문이 없어 매출이 0입니다.</p>'}`;
   $('out').style.display='block';
   $('out').innerHTML=`<h2>${iname} ×${fmt(t.qty)} @ ${sname}</h2>
-  <p>총 원가 <b>${fmt(t.cost)} ISK</b> · 개당 <b>${fmt(unit)}</b> · Jita 구매가 ${fmt(t.buy)} · 작업비 합계 ${fmt(jobSum)}</p>
+  ${pbox}<p>총 원가 <b>${fmt(t.cost)} ISK</b> · 개당 <b>${fmt(unit)}</b> · Jita 구매가 ${fmt(t.buy)} · 작업비 합계 ${fmt(jobSum)}</p>
   <table><tr><th>품목</th><th>수량</th><th>방식</th><th>비용</th><th>비고</th></tr>${rows}</table>
   ${st.errs.size?`<p style="color:#c33">⚠ ${[...st.errs].slice(0,3).join('<br>')}</p>`:''}<p class="mut">가격 0 = Jita 4-4 주문 없음. 잉여 재료 재사용, 판매세/브로커비는 미반영.</p>`;
 }
