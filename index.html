@@ -110,8 +110,20 @@ async function recipe(pid){
 }
 async function price(pid,sd){
   const side=sd||$('side').value,k=pid+side;if(k in st.price)return st.price[k];
-  try{const o=(await j(`${ESI}/markets/${REG}/orders/?order_type=${side}&type_id=${pid}`)).filter(x=>x.location_id===STN).map(x=>x.price);
-    return st.price[k]=o.length?(side==='sell'?Math.min(...o):Math.max(...o)):0}catch(e){return st.price[k]=0}
+  let v=0;
+  try{
+    const u=`${ESI}/markets/${REG}/orders/?order_type=${side}&type_id=${pid}`,r=await fetch(u);
+    if(!r.ok)throw new Error(r.status);
+    const n=+r.headers.get('x-pages')||1;let o=await r.json();
+    if(n>1)for(const pg of await Promise.all(Array.from({length:n-1},(_,i)=>j(u+'&page='+(i+2)))))o=o.concat(pg);
+    const p=o.filter(x=>x.location_id===STN).map(x=>x.price);
+    if(p.length)v=side==='sell'?Math.min(...p):Math.max(...p);
+  }catch(e){st.errs.add('ESI 시장 조회 실패: '+e.message+' → Fuzzwork로 대체')}
+  if(!v)try{
+    const a=(await j(`https://market.fuzzwork.co.uk/aggregates/?station=${STN}&types=${pid}`))[pid];
+    if(a)v=+(side==='sell'?a.sell.min:a.buy.max)||0;
+  }catch(e){st.errs.add('Fuzzwork 시장 조회 실패: '+e.message)}
+  return st.price[k]=v;
 }
 const matQty=(b,runs,me,bonus)=>Math.max(runs,Math.ceil(+(b*runs*(1-me/100)*(1-bonus/100)).toFixed(2)));
 
