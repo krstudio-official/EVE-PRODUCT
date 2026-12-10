@@ -31,9 +31,13 @@ td:first-child,th:first-child{text-align:left}.make{color:var(--ac)}.mut{color:v
 <label>성계<input id="sys" value="Isanamo"></label>
 <label>재료 구매 가격<select id="side"><option value="sell">Jita 매도 최저가</option><option value="buy">Jita 매수 최고가</option></select></label>
 <label>제품 판매 가격<select id="rev"><option value="buy">Jita 매수 최고가(즉시판매)</option><option value="sell">Jita 매도 최저가</option></select></label>
-<label>판매세 %<input id="stax" type="number" step="0.01" value="4.5"></label>
+<label>판매세 %<input id="stax" type="number" step="0.01" value="3.6"></label>
 <label>브로커비 %<input id="brk" type="number" step="0.01" value="0"></label>
-<label>ME (수동, %)<input id="me" type="number" value="10" min="0" max="10"></label>
+<label>최종품 ME (%)<input id="me" type="number" value="10" min="0" max="10"></label>
+<label>하위 품목 ME (%)<input id="me2" type="number" value="10" min="0" max="10"></label>
+<label>작업 비용(설치비)<select id="jobOn"><option value="1">포함</option><option value="0">제외</option></select></label>
+<label>중간재 처리<select id="mk"><option value="1">구매 고정 외 전부 제작</option><option value="0">제작/구매 중 싼 쪽</option></select></label>
+<label style="grid-column:1/-1">항상 구매할 품목 (쉼표 구분, 영문)<input id="fb" value="Morphite, Construction Blocks, R.A.M.- Starship Tech, Helium Fuel Block, Nitrogen Fuel Block, Oxygen Fuel Block, Hydrogen Fuel Block"></label>
 <label>전체 트리 전개<select id="full"><option value="1">최종 생산 (하위 전부)</option><option value="0">단일 품목 (1단계)</option></select></label>
 <label>로그인 ME 사용<select id="useBp"><option value="1">사용</option><option value="0">안 함</option></select></label>
 </div>
@@ -41,6 +45,7 @@ td:first-child,th:first-child{text-align:left}.make{color:var(--ac)}.mut{color:v
 <div class="g">
 <label>프리셋<select id="mb"></select></label>
 <label>재료 절감 %(건물+리그)<input id="mmat" type="number" step="0.1" value="1"></label>
+<label>미네랄 직접 제조(함선 선체) 재료 절감 %<input id="hmat" type="number" step="0.1" value="1"></label>
 <label>작업비 절감 %<input id="mcost" type="number" step="0.1" value="3"></label>
 <label>시설 세율 %<input id="mtax" type="number" step="0.1" value="1"></label>
 </div>
@@ -128,20 +133,21 @@ async function price(pid,sd){
 const matQty=(b,runs,me,bonus)=>Math.max(runs,Math.ceil(+(b*runs*(1-me/100)*(1-bonus/100)).toFixed(2)));
 
 async function node(pid,qty,full,top,ctx){
-  const buy=qty*await price(pid),r=await recipe(pid);
+  const buy=qty*await price(pid),r=(top||!ctx.fb.has(pid))?await recipe(pid):null;
   if(!r)return{pid,qty,cost:buy,buy,choice:'구매',kids:[]};
   const m=r.act==='11'?'r':'m',v=id=>+$(m+id).value||0;
   const runs=Math.ceil(qty/r.out);
-  const me=r.act==='11'?0:(($('useBp').value==='1'&&st.owned[r.bp]!==undefined)?st.owned[r.bp]:+$('me').value||0);
+  const base=(top?+$('me').value:+$('me2').value)||0,me=r.act==='11'?0:(($('useBp').value==='1'&&st.owned[r.bp]!==undefined)?st.owned[r.bp]:base);
+  const hull=r.act==='1'&&r.mats.some(x=>x.id===34),mb=hull?(+$('hmat').value||0):v('mat');
   let eiv=0;const kids=await Promise.all(r.mats.map(async x=>{
     eiv+=(st.adj[x.id]||0)*x.q*runs;
-    const q=matQty(x.q,runs,me,v('mat'));
+    const q=matQty(x.q,runs,me,mb);
     return full?node(x.id,q,true,false,ctx):{pid:x.id,qty:q,cost:q*await price(x.id),choice:'구매',kids:[]};
   }));
   const idx=ctx.idx[r.act==='11'?'reaction':'manufacturing']||0;
-  const job=eiv*idx*(1-v('cost')/100)+eiv*(v('tax')+4)/100;
+  const job=ctx.jobOn?eiv*idx*(1-v('cost')/100)+eiv*(v('tax')+4)/100:0;
   const make=kids.reduce((s,k)=>s+k.cost,0)+job;
-  const useMake=top||(buy===0)||make<buy;
+  const useMake=top||(buy===0)||ctx.makeAll||make<buy;
   return{pid,qty,runs,me,job,make,buy,cost:useMake?make:buy,choice:useMake?(r.act==='11'?'리액션':'제조'):'구매',kids:useMake?kids:[],rname:r.name};
 }
 
@@ -176,7 +182,9 @@ async function run(){
     if(!st.idx){log('비용 지수 로딩…');st.idx={};for(const s of await j(ESI+'/industry/systems/')){st.idx[s.solar_system_id]={};for(const c of s.cost_indices)st.idx[s.solar_system_id][c.activity]=c.cost_index}}
     log('레시피·가격 계산 중… (품목이 많으면 시간이 걸립니다)');
     st.price={};st.rec={};st.errs.clear();st.topId=it.id;
-    const tree=await node(it.id,+$('qty').value||1,$('full').value==='1',true,{idx:st.idx[sy.id]||{}});
+    const fb=new Set();
+    for(const n of $('fb').value.split(',').map(x=>x.trim()).filter(Boolean)){const t=await resolve(n,'type');if(t)fb.add(t.id);else st.errs.add('구매 고정 품목을 찾지 못함: '+n)}
+    const tree=await node(it.id,+$('qty').value||1,$('full').value==='1',true,{idx:st.idx[sy.id]||{},fb,jobOn:$('jobOn').value==='1',makeAll:$('mk').value==='1'});
     const ids2=[];(function w(n){ids2.push(n.pid);n.kids.forEach(w)})(tree);
     const nm=await post('/universe/names/',[...new Set(ids2)]);for(const n of nm)st.names[n.id]=n.name;
     const rev=await price(it.id,$('rev').value);render(tree,it.name,sy.name,rev);log('완료');
