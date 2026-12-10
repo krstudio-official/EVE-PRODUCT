@@ -150,7 +150,17 @@ async function resolve(v,kind){
   try{const r=await post('/universe/ids/',[v]);const l=kind==='type'?(r.inventory_types||r.types):r.systems;if(l&&l[0])return l[0]}catch(e){}
   if(kind==='type')try{const f=await j('https://www.fuzzwork.co.uk/api/typeid.php?typename='+encodeURIComponent(v));if(+f.typeID>0)return{id:+f.typeID,name:f.typeName||v}}catch(e){}
   try{const s=await j(`${ESI}/search/?categories=${kind==='type'?'inventory_type':'solar_system'}&strict=true&search=${encodeURIComponent(v)}`);const a=s.inventory_type||s.solar_system;if(a&&a[0])return{id:a[0],name:v}}catch(e){}
+  if(kind==='system')try{const id=(await sysMap())[v.toLowerCase()];if(id)return{id,name:v}}catch(e){}
   return null;
+}
+async function sysMap(){
+  try{const c=JSON.parse(localStorage.getItem('sysmap')||'null');if(c)return c}catch(e){}
+  log('성계 이름→ID 목록 만드는 중… (최초 1회)');
+  const ids=await j(ESI+'/universe/systems/'),m={},ch=[];
+  for(let i=0;i<ids.length;i+=1000)ch.push(ids.slice(i,i+1000));
+  for(const r of await Promise.all(ch.map(c=>post('/universe/names/',c))))for(const n of r)m[n.name.toLowerCase()]=n.id;
+  try{localStorage.setItem('sysmap',JSON.stringify(m))}catch(e){}
+  return m;
 }
 /* ---------- run ---------- */
 async function run(){
@@ -194,9 +204,9 @@ function render(t,iname,sname,rev){
   ${rev?'':'<p style="color:#c33">⚠ 제품의 Jita 4-4 주문이 없어 매출이 0입니다.</p>'}`;
   $('out').style.display='block';
   $('out').innerHTML=`<h2>${iname} ×${fmt(t.qty)} @ ${sname}</h2>
-  ${pbox}<p>총 원가 <b>${fmt(t.cost)} ISK</b> · 개당 <b>${fmt(unit)}</b> · Jita 구매가 ${fmt(t.buy)} · 작업비 합계 ${fmt(jobSum)}</p>
+  ${pbox}
   <table><tr><th>품목</th><th>수량</th><th>방식</th><th>비용</th><th>비고</th></tr>${rows}</table>
-  ${st.errs.size?`<p style="color:#c33">⚠ ${[...st.errs].slice(0,3).join('<br>')}</p>`:''}<p class="mut">가격 0 = Jita 4-4 주문 없음. 잉여 재료 재사용, 판매세/브로커비는 미반영.</p>`;
+  ${st.errs.size?`<p style="color:#c33">⚠ ${[...st.errs].slice(0,3).join('<br>')}</p>`:''}`;
 }
 $('go').onclick=run;finishLogin();
 </script></body></html>
