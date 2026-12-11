@@ -50,10 +50,11 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 5px;border-bottom:1p
 <h2>단계별 기본값 (수정하면 해당 단계 노드 전체에 적용, 노드별 수정도 가능)</h2>
 <div style="overflow-x:auto"><table id="dt"></table></div>
 <p><button id="go">계산</button> <span class="mut" id="log"></span> <a href="#" id="clr" class="mut">레시피 캐시 지우기</a></p>
-<div id="sdeUp" class="mut" style="display:none">레시피 데이터를 자동으로 불러오지 못했습니다. SDE의 blueprints.json 파일을 직접 선택하세요: <input type="file" id="sdeFile" accept=".json"></div></div>
+<div id="sdeUp" class="mut" style="display:none">레시피 데이터를 자동으로 불러오지 못했습니다. 브라우저에서 https://sde.evetech.net/tranquility/latest/blueprints.jsonl 을 열어 파일로 저장한 뒤 선택하세요: <input type="file" id="sdeFile" accept=".json,.jsonl,.txt"></div></div>
 
 <div class="box" id="pfbox" style="display:none"><div id="pf"></div><div id="er" style="color:#c33"></div></div>
 <p class="mut">처음에는 모든 하위 품목이 "구매"입니다. 블록의 선택을 "제작"으로 바꾸면 그 품목의 하위 단계가 펼쳐집니다. 노란색 = 최종품, 파랑 = 제조, 보라 = T2 Material 반응, 분홍 = Advanced 반응, 회색 = 구매 전용.</p>
+<p><button id="ea">모두 펼치기 (끝 단계까지)</button> <button id="ec">모두 구매로 접기</button></p>
 <div id="tree"></div>
 <div class="box" id="shop" style="display:none"><h2>구매 리스트 (노드 표시 가격 기준, Jita 4-4)</h2>
 <button id="cp">멀티바이 복사</button> <span class="mut" id="cpm"></span>
@@ -61,7 +62,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 5px;border-bottom:1p
 
 <script>
 const ESI='https://esi.evetech.net/latest',FW='https://www.fuzzwork.co.uk/blueprint/api/blueprint.php?typeid=',FM='https://market.fuzzwork.co.uk/aggregates/?station=60003760&types=',REG=10000002,STN=60003760,CID='71e670a3d4da449c8927ba7dcaa982ec';
-const SDE_URLS=['https://sde.jita.space/blueprints.json'];
+const SDE_URLS=['https://sde.evetech.net/tranquility/latest/blueprints.jsonl','https://sde.jita.space/blueprints.json'];
 const $=i=>document.getElementById(i),fmt=n=>Math.round(n).toLocaleString('ko-KR'),log=m=>$('log').textContent=m;
 async function j(u,o){const r=await fetch(u,o);if(!r.ok)throw new Error(r.status+' '+u);return r.json()}
 const post=(p,b)=>j(ESI+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
@@ -109,19 +110,22 @@ async function sysMap(){try{const c=JSON.parse(localStorage.getItem('sysmap')||'
   try{localStorage.setItem('sysmap',JSON.stringify(m))}catch(e){}return m}
 
 /* ---------- 레시피: SDE(제조+리액션) 우선, 실패 시 Fuzzwork(제조만일 수 있음) ---------- */
-function ingest(b){if(b.blueprints)b=b.blueprints;const m={};
-  for(const k in b){const x=b[k],a=x.activities||{};
+function ingest(b){if(b&&b.blueprints)b=b.blueprints;const arr=Array.isArray(b)?b:Object.keys(b).map(k=>Object.assign({_k:k},b[k])),m={};
+  for(const x of arr){const a=x.activities||{},bp=+(x.blueprintTypeID||x._key||x._k||x.typeID||0);
     for(const [an,act] of [['manufacturing','1'],['reaction','11']]){const y=a[an];if(!y||!y.materials||!y.products)continue;
-      for(const p of y.products)m[p.typeID]={act,out:p.quantity||1,bp:+(x.blueprintTypeID||k),mats:y.materials.map(t=>[t.typeID,t.quantity])}}}
+      for(const p of y.products)m[p.typeID]={act,out:p.quantity||1,bp,mats:y.materials.map(t=>[t.typeID,t.quantity])}}}
   return m}
-function saveSde(){try{localStorage.setItem('sde1',JSON.stringify(S.sde))}catch(e){}}
+function parseBP(t){let d;try{d=JSON.parse(t)}catch(e){d=t.split('\n').filter(l=>l.trim()).map(l=>JSON.parse(l))}return ingest(d)}
+const okSde=m=>Object.keys(m).length>500&&Object.values(m).some(r=>r.act==='11');
+function saveSde(){try{localStorage.setItem('sde2',JSON.stringify(S.sde))}catch(e){}}
 async function loadSDE(){if(S.sde)return true;
-  try{const c=localStorage.getItem('sde1');if(c){S.sde=JSON.parse(c);return true}}catch(e){}
-  log('레시피 데이터(SDE) 내려받는 중… (최초 1회, 수 MB)');
-  for(const u of SDE_URLS)try{const m=ingest(await j(u));if(Object.keys(m).length>500){S.sde=m;saveSde();return true}}catch(e){}
-  return false}
-$('sdeFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const m=ingest(JSON.parse(await f.text()));if(Object.keys(m).length<500)throw new Error('레시피를 찾지 못함');S.sde=m;saveSde();$('sdeUp').style.display='none';log('레시피 데이터 로드됨 — 계산을 다시 누르세요.')}catch(x){log('파일 읽기 실패: '+x.message)}};
-$('clr').onclick=e=>{e.preventDefault();localStorage.removeItem('sde1');S.sde=null;S.rec={};log('레시피 캐시를 지웠습니다.')};
+  try{const c=JSON.parse(localStorage.getItem('sde2')||'null');if(c&&okSde(c)){S.sde=c;return true}}catch(e){}
+  log('레시피 데이터(SDE) 내려받는 중… (최초 1회)');let le='';
+  for(const u of SDE_URLS)try{const r=await fetch(u);if(!r.ok)throw new Error(r.status);const m=parseBP(await r.text());
+    if(!okSde(m))throw new Error('리액션 레시피 없음');S.sde=m;saveSde();return true}catch(e){le=e.message}
+  S.errs.add('SDE 조회 실패: '+le);return false}
+$('sdeFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const m=parseBP(await f.text());if(!okSde(m))throw new Error('제조·리액션 레시피를 찾지 못함');S.sde=m;saveSde();$('sdeUp').style.display='none';log('레시피 데이터 로드됨 — 계산을 다시 누르세요.')}catch(x){log('파일 읽기 실패: '+x.message)}};
+$('clr').onclick=e=>{e.preventDefault();localStorage.removeItem('sde2');localStorage.removeItem('sde1');S.sde=null;S.rec={};log('레시피 캐시를 지웠습니다.')};
 let FQ=0;async function gate(){while(FQ>=5)await new Promise(r=>setTimeout(r,40));FQ++}
 function recipeFW(pid){return S.rec[pid]||(S.rec[pid]=(async()=>{
   let d,err;for(let t=0;t<3;t++){await gate();try{d=await j(FW+pid);err=null;break}catch(e){err=e;await new Promise(r=>setTimeout(r,300*(t+1)))}finally{FQ--}}
@@ -154,9 +158,15 @@ function reg(n){n.i=N.push(n)-1;
   if(n.rec){const re=n.rec.act==='11';n.g=n.top?'t':re?(n.rd===0?'a':'b'):(n.rec.mats.some(m=>m.id===34)?'h':'c');
     const o=$('useBp').value==='1'?S.owned[n.rec.bp]:undefined;n.me=o!==undefined?o:dv(n.g,'me');n.ro=dv(n.g,'ro');n.ri=dv(n.g,'ri')}
   n.mode=n.top?'make':'buy'}
-async function expand(n){if(n.kids||!n.rec)return;const r2=n.rd+(n.rec.act==='11'?1:0);
-  const k=await Promise.all(n.rec.mats.map(m=>build(m.id,m.name,m.q,r2)));
-  await names(k);await prices(k.map(x=>x.id));n.kids=k;k.forEach(reg)}
+async function expandMany(ns){ns=ns.filter(n=>n.rec&&!n.kids);if(!ns.length)return;
+  const ks=await Promise.all(ns.map(n=>{const r2=n.rd+(n.rec.act==='11'?1:0);return Promise.all(n.rec.mats.map(m=>build(m.id,m.name,m.q,r2)))}));
+  const all=ks.flat();await names(all);await prices(all.map(x=>x.id));ns.forEach((n,i)=>{n.kids=ks[i];ks[i].forEach(reg)})}
+const expand=n=>expandMany([n]);
+function draw(){$('tree').innerHTML=html(ROOT);N.forEach(n=>{const m=$('m'+n.i);if(m)m.value=n.mode})}
+$('ea').onclick=async()=>{if(!ROOT)return;log('전체 전개 중…');
+  try{let lvl=ROOT.kids.filter(k=>k.rec);while(lvl.length){await expandMany(lvl);lvl.forEach(n=>{n.mode='make'});lvl=lvl.flatMap(n=>n.kids||[]).filter(k=>k.rec)}}catch(x){S.errs.add('전개 실패: '+x.message)}
+  draw();refresh();log('')};
+$('ec').onclick=()=>{if(!ROOT)return;N.forEach(n=>{if(!n.top)n.mode='buy'});draw();refresh()};
 
 /* ---------- 계산 ---------- */
 function mq(b,runs,n){let x=b*runs;const c=v=>Math.ceil(+v.toFixed(4));
@@ -221,7 +231,7 @@ async function run(){try{
   if(!ROOT.rec){ROOT=null;return log('이 품목의 제작 레시피를 찾지 못했습니다.')}
   reg(ROOT);log('하위 품목·가격 조회 중…');await prices([ROOT.id]);await expand(ROOT);
   if(S.fail.size)S.errs.add(`레시피 조회 실패 ${S.fail.size}건 — 해당 품목은 구매로 처리됨. 다시 계산하면 실패분만 재시도합니다.`);
-  $('tree').innerHTML=html(ROOT);$('pfbox').style.display='block';$('shop').style.display='block';refresh();log('완료')}catch(e){log('오류: '+e.message)}}
+  draw();$('pfbox').style.display='block';$('shop').style.display='block';refresh();log('완료')}catch(e){log('오류: '+e.message)}}
 $('cp').onclick=async()=>{try{await navigator.clipboard.writeText($('mb').value)}catch(e){$('mb').select();document.execCommand('copy')}$('cpm').textContent='복사됨 — 게임의 멀티바이 창에 붙여넣기'};
 $('go').onclick=run;finishLogin();
 </script></body></html>
