@@ -26,6 +26,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 5px;border-bottom:1p
 .bc>.bi::after{content:'';position:absolute;left:-13px;top:0;bottom:0;border-left:2px solid var(--bd)}
 .bc>.bi:first-child::after{top:50%}.bc>.bi:last-child::after{bottom:50%}.bc>.bi:only-child::after{display:none}
 details{margin:6px 0}summary{cursor:pointer;padding:4px 0}details table{margin-bottom:6px}
+#tree.cmp .e,#tree.cmp .s{display:none}#tree.cmp .bn{width:140px}
 </style></head><body>
 <h1>EVE 생산 트리 (RAW 문 소재 → Advanced → T2 Material → 컴포넌트 → T2 함선)</h1>
 
@@ -61,6 +62,7 @@ details{margin:6px 0}summary{cursor:pointer;padding:4px 0}details table{margin-b
 <div class="box" id="pfbox" style="display:none"><div id="pf"></div><div id="er" style="color:#c33"></div></div>
 <p class="mut">처음에는 모든 하위 품목이 "구매"입니다. 블록의 선택을 "제작"으로 바꾸면 그 품목의 하위 단계가 펼쳐집니다. 노란색 = 최종품, 파랑 = 제조, 보라 = T2 Material 반응, 분홍 = Advanced 반응, 회색 = 구매 전용.</p>
 <p><button id="ea">모두 펼치기 (끝 단계까지)</button> <button id="ec">모두 구매로 접기</button> <button id="ef">연료 블록·R.A.M. 구매로</button></p>
+<p class="mut">보기: <button id="th" style="background:#666">나무 숨기기</button> <button id="cmpb" style="background:#666">간단히 보기</button> <button id="f1" style="background:#666">1단계까지</button> <button id="f2" style="background:#666">2단계까지</button> <button id="f3" style="background:#666">3단계까지</button> <button id="fa" style="background:#666">전체 펼침</button></p>
 <div id="tree"></div>
 <div class="box" id="shop" style="display:none"><h2>통합 생산 계획 — 겹치는 품목을 합쳐서 한 번에 생산 (단계별 작업과 투입 재료)</h2><div id="plan"></div>
 <h2>비용 종합 (단계별 지불 비용)</h2><div id="cs"></div>
@@ -197,7 +199,7 @@ function reg(n){n.i=N.push(n)-1;
   n.mode=n.top?'make':'buy'}
 async function expandMany(ns){ns=ns.filter(n=>n.rec&&!n.kids);if(!ns.length)return;
   const ks=await Promise.all(ns.map(n=>{const r2=n.rd+(n.rec.act==='11'?1:0);return Promise.all(n.rec.mats.map(m=>build(m.id,m.name,m.q,r2)))}));
-  const all=ks.flat();await names(all);await prices(all.map(x=>x.id));ns.forEach((n,i)=>{n.kids=ks[i];ks[i].forEach(reg)})}
+  const all=ks.flat();await names(all);await prices(all.map(x=>x.id));ns.forEach((n,i)=>{n.kids=ks[i];ks[i].forEach(k=>{k.dep=(n.dep||0)+1;reg(k)})})}
 const expand=n=>expandMany([n]);
 function draw(){$('tree').innerHTML=html(ROOT);N.forEach(n=>{const m=$('m'+n.i);if(m)m.value=n.mode})}
 $('ea').onclick=async()=>{if(!ROOT)return;log('전체 전개 중…');
@@ -272,7 +274,7 @@ $('ef').onclick=()=>{if(!ROOT)return;N.forEach(n=>{if(!n.top&&buyOnly(n))n.mode=
 
 /* ---------- 블록 UI ---------- */
 function html(n){const e=n.rec,L={me:'ME',ro:'역할',ri:'리그'},cl=n.top?'t':!e?'l':e.act==='11'?(n.g==='b'?'rb':'r'):'',tag={a:'T2 Material',b:'Advanced'}[n.g]||'',bad=S.fail.has(n.id);
-  return `<div class="bi"><div class="bn ${cl}" id="b${n.i}"><b class="nm" data-t="${n.i}">${n.kids&&n.kids.length?'▾ ':''}${n.name||n.id}</b>
+  return `<div class="bi"><div class="bn ${cl}" id="b${n.i}"><b class="nm" data-t="${n.i}">${n.kids&&n.kids.length?(n.col?'▸ ':'▾ '):''}${n.name||n.id}</b>
   <div class="row"><span>×<i id="q${n.i}"></i> <span class="mut">${tag}</span></span><b id="c${n.i}"></b></div>
   ${e&&!n.top?`<select data-i="${n.i}" data-k="mode" id="m${n.i}"><option value="buy">구매</option><option value="make">제작</option></select>`:`<span class="mut">${e?'최종 제작':bad?'⚠ 레시피 조회 실패':'구매'}</span>`}
   ${e?`<div class="s" id="s${n.i}"></div><div class="e">${['me','ro','ri'].map(f=>`<label>${L[f]}<input type="number" step="any" id="i${n.i}${f}" data-i="${n.i}" data-k="${f}" value="${n[f]}"></label>`).join('')}</div>`:''}</div>
@@ -311,6 +313,10 @@ $('cfg').addEventListener('input',e=>{const id=e.target.id;if(!LIVE.has(id)||e.t
 $('stb').addEventListener('input',()=>{applyFees();if(ROOT&&ROOT.kids)refresh()});
 $('sys').addEventListener('change',async()=>{for(const g in G)await setGs(g);refresh()});
 $('cp').onclick=async()=>{try{await navigator.clipboard.writeText($('mb').value)}catch(e){$('mb').select();document.execCommand('copy')}$('cpm').textContent='복사됨 — 게임의 멀티바이 창에 붙여넣기'};
+const fold=d=>{if(!ROOT)return;N.forEach(n=>{n.col=n.kids&&n.kids.length?(n.dep||0)>=d:false});draw();refresh()};
+$('f1').onclick=()=>fold(1);$('f2').onclick=()=>fold(2);$('f3').onclick=()=>fold(3);$('fa').onclick=()=>fold(99);
+$('th').onclick=()=>{const t=$('tree'),h=t.style.display==='none';t.style.display=h?'':'none';$('th').textContent=h?'나무 숨기기':'나무 보이기'};
+$('cmpb').onclick=()=>{$('tree').classList.toggle('cmp')};
 $('go').onclick=run;finishLogin();
 (async()=>{try{for(const g in G)await setGs(g)}catch(e){}})();
 </script></body></html>
