@@ -74,14 +74,19 @@ const SDE_URLS=['https://sde.evetech.net/tranquility/latest/blueprints.jsonl','h
 const $=i=>document.getElementById(i),fmt=n=>Math.round(n).toLocaleString('ko-KR'),log=m=>$('log').textContent=m;
 async function j(u,o){const r=await fetch(u,o);if(!r.ok)throw new Error(r.status+' '+u);return r.json()}
 const post=(p,b)=>j(ESI+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
-const S={errs:new Set(),fail:new Set(),rec:{},P:{},nm:{},owned:{},adj:null,idx:null,gs:{},sc:{},top:0,sde:null,src:''};let N=[],ROOT=null,J=0;
+const S={fwm:null,errs:new Set(),fail:new Set(),rec:{},P:{},nm:{},owned:{},adj:null,idx:null,gs:{},sc:{},top:0,sde:null,src:''};let N=[],ROOT=null,J=0;
 const G={b:['Advanced 반응<br>(RAW 문 소재→Advanced)',0,0,2.4],a:['T2 Material 반응<br>(Advanced→T2 Material)',0,0,2.4],c:['T2 컴포넌트 제조',10,1,4.56],h:['T1 선체 제조(미네랄)',10,1,3.8],t:['T2 함선 조립',3,1,4.56]};
-$('dt').innerHTML='<tr><th></th><th>ME%</th><th>역할%</th><th>리그%</th><th>성계</th><th>FW등급</th></tr>'+Object.entries(G).map(([g,v])=>`<tr><td>${v[0]}</td>${['me','ro','ri'].map((f,i)=>`<td><input type="number" step="any" data-g="${g}" data-f="${f}" value="${v[i+1]}"></td>`).join('')}<td><input data-g="${g}" data-f="sy" placeholder="기본 성계" style="width:92px"></td><td><input type="number" min="0" max="5" step="1" data-g="${g}" data-f="fw" value="0" style="width:44px"></td></tr>`).join('');
+$('dt').innerHTML='<tr><th></th><th>ME%</th><th>역할%</th><th>리그%</th><th>성계</th><th>FW할인%</th><th>지수·FW 상태</th></tr>'+Object.entries(G).map(([g,v])=>`<tr><td>${v[0]}</td>${['me','ro','ri'].map((f,i)=>`<td><input type="number" step="any" data-g="${g}" data-f="${f}" value="${v[i+1]}"></td>`).join('')}<td><input data-g="${g}" data-f="sy" placeholder="기본 성계" style="width:92px"></td><td><input type="number" min="0" max="100" step="0.1" data-g="${g}" data-f="fw" value="0" style="width:54px"></td><td id="gi${g}" class="mut" style="text-align:left;min-width:170px"></td></tr>`).join('');
 const dv=(g,f)=>+document.querySelector(`[data-g=${g}][data-f=${f}]`).value||0;
-async function setGs(g){const nm=document.querySelector(`[data-g=${g}][data-f=sy]`).value.trim()||$('sys').value.trim();
+const FAC={500001:'칼다리',500002:'민마타',500003:'아마르',500004:'갈란테'};
+async function loadIdx(){if(S.idx)return;const m={};for(const x of await j(ESI+'/industry/systems/')){m[x.solar_system_id]={};for(const c of x.cost_indices)m[x.solar_system_id][c.activity]=c.cost_index}S.idx=m}
+async function loadFW(){if(S.fwm)return;S.fwm={};try{for(const x of await j(ESI+'/fw/systems/'))S.fwm[x.solar_system_id]=x}catch(e){}}
+async function setGs(g){const nm=document.querySelector(`[data-g=${g}][data-f=sy]`).value.trim()||$('sys').value.trim(),el=$('gi'+g);
+  try{await loadIdx();await loadFW()}catch(e){if(el)el.textContent='지수 조회 실패: '+e.message;return}
   const r=S.sc[nm.toLowerCase()]||(S.sc[nm.toLowerCase()]=await resolve(nm,'system'));
-  if(!r){S.errs.add('성계를 찾지 못함: '+nm);S.gs[g]={ix:{},fw:0};return}
-  S.gs[g]={ix:(S.idx&&S.idx[r.id])||{},fw:dv(g,'fw'),name:r.name}}
+  if(!r){if(el)el.textContent='성계를 찾지 못함: '+nm;S.gs[g]={ix:{},fw:0};return}
+  const ix=S.idx[r.id]||{},fw=dv(g,'fw'),f=S.fwm[r.id];S.gs[g]={ix,fw,name:r.name};
+  if(el)el.textContent=`${r.name}: 제조 ${((ix.manufacturing||0)*100).toFixed(2)}% · 반응 ${((ix.reaction||0)*100).toFixed(2)}%`+(f?` · FW 성계(점령 ${FAC[f.occupier_faction_id]||f.occupier_faction_id}, ${f.contested})${fw?'':' — 인게임 할인%를 입력'}`:'')}
 $('dt').addEventListener('input',e=>{const d=e.target.dataset;if(!d.g||d.f==='sy')return;
   if(d.f==='fw'){if(S.gs[d.g])S.gs[d.g].fw=+e.target.value||0;return refresh()}
   for(const n of N)if(n.g===d.g){n[d.f]=+e.target.value||0;const el=$('i'+n.i+d.f);if(el)el.value=e.target.value}refresh()});
@@ -196,7 +201,7 @@ async function expandMany(ns){ns=ns.filter(n=>n.rec&&!n.kids);if(!ns.length)retu
 const expand=n=>expandMany([n]);
 function draw(){$('tree').innerHTML=html(ROOT);N.forEach(n=>{const m=$('m'+n.i);if(m)m.value=n.mode})}
 $('ea').onclick=async()=>{if(!ROOT)return;log('전체 전개 중…');
-  try{let lvl=ROOT.kids.filter(k=>k.rec&&!buyOnly(k));while(lvl.length){await expandMany(lvl);lvl.forEach(n=>{n.mode='make'});lvl=lvl.flatMap(n=>n.kids||[]).filter(k=>k.rec&&!buyOnly(k))}}catch(x){S.errs.add('전개 실패: '+x.message)}
+  try{let lvl=ROOT.kids.filter(k=>k.rec);while(lvl.length){await expandMany(lvl);lvl.forEach(n=>{n.mode='make'});lvl=lvl.flatMap(n=>n.kids||[]).filter(k=>k.rec)}}catch(x){S.errs.add('전개 실패: '+x.message)}
   draw();refresh();log('')};
 $('ec').onclick=()=>{if(!ROOT)return;N.forEach(n=>{if(!n.top)n.mode='buy'});draw();refresh()};
 
@@ -211,12 +216,13 @@ function calc(n,qty,sd,act){
   const runs=Math.ceil(qty/n.rec.out),mk=act&&n.mode==='make';let eiv=0,sum=0;
   for(const k of n.kids){eiv+=(S.adj[k.id]||0)*k.base*runs;sum+=calc(k,mqs(k.base,runs,n),sd,mk)}
   const re=n.rec.act==='11',a=re?'r':'m',v=f=>+$(a+f).value||0;
-  const gs=S.gs[n.g]||{ix:{},fw:0},job=$('jobOn').value==='1'?eiv*(gs.ix[re?'reaction':'manufacturing']||0)*(1-v('c')/100)*Math.pow(0.9,gs.fw)+eiv*(v('t')+4)/100:0;
+  const gs=S.gs[n.g]||{ix:{},fw:0},job=$('jobOn').value==='1'?eiv*(gs.ix[re?'reaction':'manufacturing']||0)*(1-v('c')/100)*(1-gs.fw/100)+eiv*(v('t')+4)/100:0;
   r.runs=runs;r.job=job;r.make=sum+job;if(n.mode==='make'){r.cost=r.make;if(mk)J+=job}return r.cost}
 function refresh(){if(!ROOT||!ROOT.kids)return;const side=$('side').value,out={};
-  for(const sd of['sell','buy']){J=0;const c=calc(ROOT,ROOT.q0,sd,true);out[sd]={c,j:J}}
+  const BM=+$('bpc').value||0,RR=Math.ceil(ROOT.q0/ROOT.rec.out),TQ=(BM&&RR>BM)?BM*ROOT.rec.out:ROOT.q0,NJ=(BM&&RR>BM)?Math.ceil(RR/BM):1;
+  for(const sd of['sell','buy']){J=0;const c=calc(ROOT,TQ,sd,true);out[sd]={c,j:J}}
   for(const n of N){const r=n.res[side],qe=$('q'+n.i);if(!r||!qe)continue;qe.textContent=fmt(r.q);$('c'+n.i).textContent=fmt(r.cost);
-    const s=$('s'+n.i);if(s)s.textContent=r.runs!==undefined?`${r.runs}런 · 제작 ${fmt(r.make)}\n구매 ${fmt(r.buy)}${r.job?` · 작업비 ${fmt(r.job)}`:''}`:`구매 ${fmt(r.buy)}`;
+    const s=$('s'+n.i);if(s)s.textContent=(r.runs!==undefined?`${r.runs}런 · 제작 ${fmt(r.make)}\n구매 ${fmt(r.buy)}${r.job?` · 작업비 ${fmt(r.job)}`:''}`:`구매 ${fmt(r.buy)}`)+(n.top&&NJ>1?`\n▶ 1회 작업(${BM}런) 기준 · 총 ${NJ}회 (전체는 아래 표)`:'');
     const k=$('k'+n.i);if(k)k.style.display=(n.mode==='buy'||n.col)?'none':'';$('b'+n.i).classList.toggle('b',n.mode==='buy'&&!n.top)}
   const q=ROOT.q0,P=S.P[ROOT.id]||{},tx=+$('stax').value||0,bk=+$('brk').value||0,rs=q*(P.sell||0),rb=q*(P.buy||0);
   const pl={sell:plan('sell'),buy:plan('buy')};
@@ -224,7 +230,7 @@ function refresh(){if(!ROOT||!ROOT.kids)return;const side=$('side').value,out={}
   $('pf').innerHTML=`<table><tr><th>재료↓ 제품→</th><th>매도가 ${fmt(P.sell||0)}</th><th>매수가 ${fmt(P.buy||0)}</th></tr>
   <tr><td>재료 매도가로 구매<br><span class="mut">비용 ${fmt(pl.sell.cost)} (작업비 ${fmt(pl.sell.job)})</span></td>${cell(pl.sell.cost,rs,1)}${cell(pl.sell.cost,rb,0)}</tr>
   <tr><td>재료 매수가로 구매<br><span class="mut">비용 ${fmt(pl.buy.cost)} (작업비 ${fmt(pl.buy.job)})</span></td>${cell(pl.buy.cost,rs,1)}${cell(pl.buy.cost,rb,0)}</tr></table>
-  <p class="mut">통합 기준: 겹치는 품목을 합쳐서 한 번에 생산한 비용 · 블록별 개별 계산 비용 ${fmt(out.sell.c)} / ${fmt(out.buy.c)} · 수량 ${fmt(q)} · 순이익 = 매출 − 판매세 ${tx}% − 브로커비 ${bk}%(매도 주문 등록 시만) − 비용${P.sell||P.buy?'':' · ⚠ 제품 Jita 주문 없음'} · 레시피 소스: ${S.src}</p>`;
+  <p class="mut">통합 기준: 겹치는 품목을 합쳐서 한 번에 생산한 비용 · 트리 블록(최종품 1회 작업 분) 비용 ${fmt(out.sell.c)} / ${fmt(out.buy.c)} · 수량 ${fmt(q)} · 순이익 = 매출 − 판매세 ${tx}% − 브로커비 ${bk}%(매도 주문 등록 시만) − 비용${P.sell||P.buy?'':' · ⚠ 제품 Jita 주문 없음'} · 레시피 소스: ${S.src}</p>`;
   drawPlan(pl[side]);
   $('er').innerHTML=[...S.errs].slice(0,4).map(e=>'⚠ '+e).join('<br>')}
 
@@ -237,16 +243,16 @@ function plan(sd){
   for(const id of ord){const x=it[id];if(!x||!x.made)continue;const q=need[id]||0;if(!q)continue;const runs=Math.ceil(q/x.rec.out),M=+$('bpc').value||0,nj=x.top&&M&&runs>M?Math.ceil(runs/M):1;let eiv=0;
     const mats=x.rec.mats.map(m=>{const t=mqs(m.q,runs,x);need[m.id]=(need[m.id]||0)+t;eiv+=(S.adj[m.id]||0)*m.q*runs;return{id:m.id,q:t}});
     const re=x.rec.act==='11',a=re?'r':'m',v=f=>+$(a+f).value||0,gs=S.gs[x.g]||{ix:{},fw:0};
-    const on=$('jobOn').value==='1',ic=on?eiv*(gs.ix[re?'reaction':'manufacturing']||0)*(1-v('c')/100)*Math.pow(0.9,gs.fw):0,fc=on?eiv*v('t')/100:0,sc=on?eiv*0.04:0,jc=ic+fc+sc;
+    const on=$('jobOn').value==='1',ic=on?eiv*(gs.ix[re?'reaction':'manufacturing']||0)*(1-v('c')/100)*(1-gs.fw/100):0,fc=on?eiv*v('t')/100:0,sc=on?eiv*0.04:0,jc=ic+fc+sc;
     let bm=0;mats.forEach(m=>{const y=it[m.id];if(!(y&&y.made))bm+=m.q*((S.P[m.id]||{})[sd]||0)});
-    jt+=jc;jobs.push({id,g:x.g,q,runs,nj,prod:runs*x.rec.out,jc,ic,fc,sc,bm,mats})}
+    jt+=jc;jobs.push({id,g:x.g,q,runs,nj,bpc:M,split:nj>1?`${M}런 × ${Math.floor(runs/M)}회`+(runs%M?` + ${runs%M}런 × 1회`:''):'',prod:runs*x.rec.out,jc,ic,fc,sc,bm,mats})}
   const rows=[];let bc=0;for(const id in need){const x=it[id];if(x&&x.made)continue;const u=(S.P[id]||{})[sd]||0,t=u*need[id];bc+=t;rows.push({id,q:need[id],u,t})}
   rows.sort((a,b)=>b.t-a.t);return{jobs,rows,cost:bc+jt,job:jt,buy:bc}}
 function drawPlan(pl){const nm={};N.forEach(n=>nm[n.id]=n.name||n.id);const nn=id=>nm[id]||S.nm[id]||id;
   const L={b:'① Advanced 반응',a:'② T2 Material 반응',c:'③ T2 컴포넌트 제조',h:'③ T1 선체 제조',t:'④ T2 함선 조립'},made=new Set(pl.jobs.map(j=>j.id));let h='';
   for(const g of['b','a','c','h','t']){const js=pl.jobs.filter(j=>j.g===g);if(!js.length)continue;const inp={};js.forEach(j=>j.mats.forEach(m=>inp[m.id]=(inp[m.id]||0)+m.q));
-    h+=`<details open><summary><b>${L[g]}</b> — ${js.length}종 · 작업비 ${fmt(js.reduce((a,j)=>a+j.jc,0))}</summary>
-    <table><tr><th>생산품</th><th>필요</th><th>런</th><th>생산(잉여)</th><th>작업비</th></tr>${js.map(j=>`<tr><td>${nn(j.id)}</td><td>${fmt(j.q)}</td><td>${fmt(j.runs)}${j.nj>1?` (${j.nj}회 작업)`:''}</td><td>${fmt(j.prod)} (${fmt(j.prod-j.q)})</td><td>${fmt(j.jc)}</td></tr>`).join('')}</table>
+    h+=`<details open><summary><b>${L[g]}</b> — ${js.length}종 · 작업비 ${fmt(js.reduce((a,j)=>a+j.jc,0))}${js.find(j=>j.split)?' · '+js.find(j=>j.split).split:''}</summary>
+    <table><tr><th>생산품</th><th>필요</th><th>런</th><th>생산(잉여)</th><th>작업비</th></tr>${js.map(j=>`<tr><td>${nn(j.id)}</td><td>${fmt(j.q)}</td><td>${fmt(j.runs)}${j.split?`<br><span class="mut">${j.split}</span>`:''}</td><td>${fmt(j.prod)} (${fmt(j.prod-j.q)})</td><td>${fmt(j.jc)}${j.split?`<br><span class="mut">${j.bpc}런 작업 1회 ${fmt(j.jc*j.bpc/j.runs)}</span>`:''}</td></tr>`).join('')}</table>
     <table><tr><th>투입 재료 합계</th><th>수량</th><th>출처</th></tr>${Object.keys(inp).map(id=>`<tr><td>${nn(id)}</td><td>${fmt(inp[id])}</td><td>${made.has(+id)?'생산':'구매'}</td></tr>`).join('')}</table></details>`}
   const T={bm:0,ic:0,fc:0,sc:0};let cr='';
   for(const g of['b','a','c','h','t']){const js=pl.jobs.filter(j=>j.g===g);if(!js.length)continue;const z={bm:0,ic:0,fc:0,sc:0};js.forEach(j=>{for(const k in z)z[k]+=j[k]});for(const k in T)T[k]+=z[k];
@@ -303,7 +309,8 @@ const LIVE=new Set(['rev','bpc','qty','side','stax','brk','jobOn','rnd','mc','mt
 $('cfg').addEventListener('input',e=>{const id=e.target.id;if(!LIVE.has(id)||e.target.closest('#dt')||!ROOT||!ROOT.kids)return;
   if(id==='qty')ROOT.q0=+e.target.value||1;if(id==='useBp')applyMe();refresh()});
 $('stb').addEventListener('input',()=>{applyFees();if(ROOT&&ROOT.kids)refresh()});
-$('sys').addEventListener('change',async()=>{if(!ROOT||!ROOT.kids)return;for(const g in G)await setGs(g);refresh()});
+$('sys').addEventListener('change',async()=>{for(const g in G)await setGs(g);refresh()});
 $('cp').onclick=async()=>{try{await navigator.clipboard.writeText($('mb').value)}catch(e){$('mb').select();document.execCommand('copy')}$('cpm').textContent='복사됨 — 게임의 멀티바이 창에 붙여넣기'};
 $('go').onclick=run;finishLogin();
+(async()=>{try{for(const g in G)await setGs(g)}catch(e){}})();
 </script></body></html>
