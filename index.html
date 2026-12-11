@@ -29,7 +29,7 @@ details{margin:6px 0}summary{cursor:pointer;padding:4px 0}details table{margin-b
 </style></head><body>
 <h1>EVE 생산 트리 (RAW 문 소재 → Advanced → T2 Material → 컴포넌트 → T2 함선)</h1>
 
-<div class="box"><button id="login">EVE 로그인</button> <span class="mut" id="auth">미로그인</span></div>
+<div class="box"><button id="login">EVE 로그인</button> <span class="mut" id="auth">미로그인</span><div class="mut" id="fees"></div></div>
 
 <div class="box" id="cfg"><h2>기본 설정 <span class="mut">(수량·세율·작업비·ME 등은 바꾸면 바로 반영, 품목은 계산 버튼)</span></h2>
 <div class="g">
@@ -37,8 +37,9 @@ details{margin:6px 0}summary{cursor:pointer;padding:4px 0}details table{margin-b
 <label>수량(개)<input id="qty" type="number" value="21" min="1"></label>
 <label>기본 성계(영문명/ID)<input id="sys" value="Isanamo"></label>
 <label>노드 표시 가격<select id="side"><option value="sell">재료 매도가</option><option value="buy">재료 매수가</option></select></label>
-<label>판매세 %<input id="stax" type="number" step="0.01" value="3.6"></label>
-<label>브로커비 %<input id="brk" type="number" step="0.01" value="0"></label>
+<label>판매세 기본 %<input id="stb" type="number" step="0.01" value="7.5"></label>
+<label>판매세 % (로그인 시 자동)<input id="stax" type="number" step="0.01" value="3.6"></label>
+<label>브로커비 % (로그인 시 자동)<input id="brk" type="number" step="0.01" value="0"></label>
 <label>작업 비용(설치비)<select id="jobOn"><option value="1">포함</option><option value="0">제외</option></select></label>
 <label>제품 판매 가격<select id="rev"><option value="sell">Jita 매도가</option><option value="buy">Jita 매수가</option></select></label>
 <label>최종품 BPC 최대 런 (0=제한 없음)<input id="bpc" type="number" min="0" value="3"></label>
@@ -89,7 +90,19 @@ const redirect=location.origin+location.pathname;
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
 $('login').onclick=async()=>{const ver=b64(crypto.getRandomValues(new Uint8Array(32))),st=b64(crypto.getRandomValues(new Uint8Array(8)));
   const ch=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ver)));sessionStorage.setItem('ver',ver);sessionStorage.setItem('state',st);
-  location=`https://login.eveonline.com/v2/oauth/authorize/?response_type=code&redirect_uri=${encodeURIComponent(redirect)}&client_id=${CID}&scope=esi-characters.read_blueprints.v1&state=${st}&code_challenge=${ch}&code_challenge_method=S256`};
+  location=`https://login.eveonline.com/v2/oauth/authorize/?response_type=code&redirect_uri=${encodeURIComponent(redirect)}&client_id=${CID}&scope=${encodeURIComponent('esi-characters.read_blueprints.v1 esi-skills.read_skills.v1 esi-characters.read_standings.v1')}&state=${st}&code_challenge=${ch}&code_challenge_method=S256`};
+const SK={acc:16622,br:3446,abr:33467,conn:3359,dip:3357};
+async function loadChar(tok,id){const H={headers:{Authorization:'Bearer '+tok}},c={};
+  try{const sk=await j(`${ESI}/characters/${id}/skills/`,H),L={};sk.skills.forEach(x=>L[x.skill_id]=x.active_skill_level??x.trained_skill_level);c.sk=L}catch(e){S.errs.add('스킬 조회 실패 — 로그아웃 후 다시 로그인해 새 권한을 허용하세요: '+e.message)}
+  try{c.st=await j(`${ESI}/characters/${id}/standings/`,H)}catch(e){S.errs.add('평판 조회 실패: '+e.message)}
+  try{const stn=await j(`${ESI}/universe/stations/${STN}/`);c.owner=stn.owner;c.fac=(await j(`${ESI}/corporations/${stn.owner}/`)).faction_id}catch(e){c.owner=1000035;c.fac=500001}
+  S.char=c;applyFees()}
+function applyFees(){const c=S.char;if(!c||!c.sk)return;const L=c.sk,acc=L[SK.acc]||0,br=L[SK.br]||0,cn=L[SK.conn]||0,dp=L[SK.dip]||0;
+  const eff=b=>b>=0?b+(10-b)*0.04*cn:b+(10-b)*0.04*dp,st=id=>{const x=(c.st||[]).find(z=>z.from_id===id);return x?eff(x.standing):0};
+  const fs=st(c.fac),cs=st(c.owner),tax=(+$('stb').value||7.5)*(1-0.11*acc),bf=Math.max(0,3-0.3*br-0.03*fs-0.02*cs);
+  $('stax').value=+tax.toFixed(3);$('brk').value=+bf.toFixed(3);
+  $('fees').textContent=`스킬·평판 자동 적용: Accounting ${acc} → 판매세 ${tax.toFixed(3)}% · Broker Relations ${br}, 팩션 평판 ${fs.toFixed(2)} / 코프 평판 ${cs.toFixed(2)} (Jita 4-4 기준) → 브로커비 ${bf.toFixed(3)}%`;
+  if(ROOT&&ROOT.kids)refresh()}
 async function finishLogin(){const q=new URLSearchParams(location.search);if(!q.get('code'))return;history.replaceState({},'',redirect);
   if(q.get('state')!==sessionStorage.getItem('state'))return $('auth').textContent='state 불일치';
   try{const t=await j('https://login.eveonline.com/v2/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
@@ -98,6 +111,7 @@ async function finishLogin(){const q=new URLSearchParams(location.search);if(!q.
     $('auth').textContent=`로그인됨: ${p.name} — 블루프린트 불러오는 중…`;let pg=1,pages=1;
     while(pg<=pages){const r=await fetch(`${ESI}/characters/${id}/blueprints/?page=${pg}`,{headers:{Authorization:'Bearer '+t.access_token}});
       pages=+r.headers.get('x-pages')||1;for(const b of await r.json())S.owned[b.type_id]=Math.max(S.owned[b.type_id]??-1,b.material_efficiency);pg++}
+    await loadChar(t.access_token,id);
     $('auth').textContent=`로그인됨: ${p.name} · 블루프린트 ${Object.keys(S.owned).length}종 (토큰 약 20분)`}catch(e){$('auth').textContent='로그인 실패: '+e.message}}
 
 /* ---------- 이름 → ID ---------- */
@@ -193,11 +207,11 @@ function refresh(){if(!ROOT||!ROOT.kids)return;const side=$('side').value,out={}
     const k=$('k'+n.i);if(k)k.style.display=(n.mode==='buy'||n.col)?'none':'';$('b'+n.i).classList.toggle('b',n.mode==='buy'&&!n.top)}
   const q=ROOT.q0,P=S.P[ROOT.id]||{},tx=+$('stax').value||0,bk=+$('brk').value||0,rs=q*(P.sell||0),rb=q*(P.buy||0);
   const pl={sell:plan('sell'),buy:plan('buy')};
-  const cell=(c,rev)=>{const p=rev-rev*(tx+bk)/100-c;return `<td style="color:${p>=0?'#2a9d4a':'#d33'}"><b>${fmt(p)}</b><br><span class="mut">${c?(p/c*100).toFixed(1):0}%</span></td>`};
+  const cell=(c,rev,b)=>{const p=rev-rev*(tx+(b?bk:0))/100-c;return `<td style="color:${p>=0?'#2a9d4a':'#d33'}"><b>${fmt(p)}</b><br><span class="mut">${c?(p/c*100).toFixed(1):0}%</span></td>`};
   $('pf').innerHTML=`<table><tr><th>재료↓ 제품→</th><th>매도가 ${fmt(P.sell||0)}</th><th>매수가 ${fmt(P.buy||0)}</th></tr>
-  <tr><td>재료 매도가로 구매<br><span class="mut">비용 ${fmt(pl.sell.cost)} (작업비 ${fmt(pl.sell.job)})</span></td>${cell(pl.sell.cost,rs)}${cell(pl.sell.cost,rb)}</tr>
-  <tr><td>재료 매수가로 구매<br><span class="mut">비용 ${fmt(pl.buy.cost)} (작업비 ${fmt(pl.buy.job)})</span></td>${cell(pl.buy.cost,rs)}${cell(pl.buy.cost,rb)}</tr></table>
-  <p class="mut">통합 기준: 겹치는 품목을 합쳐서 한 번에 생산한 비용 · 블록별 개별 계산 비용 ${fmt(out.sell.c)} / ${fmt(out.buy.c)} · 수량 ${fmt(q)} · 순이익 = 매출 − 판매세·브로커비 ${tx+bk}% − 비용${P.sell||P.buy?'':' · ⚠ 제품 Jita 주문 없음'} · 레시피 소스: ${S.src}</p>`;
+  <tr><td>재료 매도가로 구매<br><span class="mut">비용 ${fmt(pl.sell.cost)} (작업비 ${fmt(pl.sell.job)})</span></td>${cell(pl.sell.cost,rs,1)}${cell(pl.sell.cost,rb,0)}</tr>
+  <tr><td>재료 매수가로 구매<br><span class="mut">비용 ${fmt(pl.buy.cost)} (작업비 ${fmt(pl.buy.job)})</span></td>${cell(pl.buy.cost,rs,1)}${cell(pl.buy.cost,rb,0)}</tr></table>
+  <p class="mut">통합 기준: 겹치는 품목을 합쳐서 한 번에 생산한 비용 · 블록별 개별 계산 비용 ${fmt(out.sell.c)} / ${fmt(out.buy.c)} · 수량 ${fmt(q)} · 순이익 = 매출 − 판매세 ${tx}% − 브로커비 ${bk}%(매도 주문 등록 시만) − 비용${P.sell||P.buy?'':' · ⚠ 제품 Jita 주문 없음'} · 레시피 소스: ${S.src}</p>`;
   drawPlan(pl[side]);
   $('er').innerHTML=[...S.errs].slice(0,4).map(e=>'⚠ '+e).join('<br>')}
 
@@ -224,11 +238,11 @@ function drawPlan(pl){const nm={};N.forEach(n=>nm[n.id]=n.name||n.id);const nn=i
   const T={bm:0,ic:0,fc:0,sc:0};let cr='';
   for(const g of['b','a','c','h','t']){const js=pl.jobs.filter(j=>j.g===g);if(!js.length)continue;const z={bm:0,ic:0,fc:0,sc:0};js.forEach(j=>{for(const k in z)z[k]+=j[k]});for(const k in T)T[k]+=z[k];
     cr+=`<tr><td>${L[g]}</td><td>${fmt(z.bm)}</td><td>${fmt(z.ic)}</td><td>${fmt(z.fc)}</td><td>${fmt(z.sc)}</td><td>${fmt(z.bm+z.ic+z.fc+z.sc)}</td></tr>`}
-  const pay=T.bm+T.ic+T.fc+T.sc,q=ROOT.q0,rv=$('rev').value,pp=(S.P[ROOT.id]||{})[rv]||0,rev=q*pp,tx=+$('stax').value||0,bk=+$('brk').value||0,st=rev*tx/100,bf=rev*bk/100,pr=rev-st-bf-pay;
+  const pay=T.bm+T.ic+T.fc+T.sc,q=ROOT.q0,rv=$('rev').value,pp=(S.P[ROOT.id]||{})[rv]||0,rev=q*pp,tx=+$('stax').value||0,bk=+$('brk').value||0,st=rev*tx/100,bf=rv==='sell'?rev*bk/100:0,pr=rev-st-bf-pay;
   $('cs').innerHTML=`<table><tr><th>단계</th><th>구매 재료비</th><th>설치비(지수)</th><th>시설세</th><th>SCC 4%</th><th>소계</th></tr>${cr}
   <tr><td><b>합계</b></td><td><b>${fmt(T.bm)}</b></td><td><b>${fmt(T.ic)}</b></td><td><b>${fmt(T.fc)}</b></td><td><b>${fmt(T.sc)}</b></td><td><b>${fmt(pay)}</b></td></tr></table>
   <table style="max-width:480px;margin-top:8px"><tr><td><b>최종 지불 비용 (재료 구매 + 설치비·시설세·SCC)</b></td><td><b>${fmt(pay)}</b></td></tr>
-  <tr><td>제품 매출 (${fmt(q)} × ${fmt(pp)})</td><td>${fmt(rev)}</td></tr><tr><td>− 판매세 ${tx}%</td><td>${fmt(st)}</td></tr><tr><td>− 브로커비 ${bk}%</td><td>${fmt(bf)}</td></tr>
+  <tr><td>제품 매출 (${fmt(q)} × ${fmt(pp)})</td><td>${fmt(rev)}</td></tr><tr><td>− 판매세 ${tx}%</td><td>${fmt(st)}</td></tr><tr><td>− 브로커비 ${rv==='sell'?bk:0}% ${rv==='sell'?'':'(즉시 판매는 없음)'}</td><td>${fmt(bf)}</td></tr>
   <tr><td><b>순이익</b></td><td style="color:${pr>=0?'#2a9d4a':'#d33'}"><b>${fmt(pr)}</b></td></tr><tr><td>판매세·브로커비까지 포함한 총 비용</td><td>${fmt(pay+st+bf)}</td></tr></table>
   <p class="mut">설치비·시설세·SCC는 작업 설치 시, 판매세·브로커비는 판매 시 지불합니다. 앞 단계에서 만든 재료의 비용은 그 단계에 들어 있어 중복 계산하지 않습니다.${$('jobOn').value==='1'?'':' (작업 비용 "제외" 상태)'}</p>`;
   $('plan').innerHTML=h||'<span class="mut">제작으로 설정된 단계가 없습니다.</span>';
@@ -275,6 +289,7 @@ function applyMe(){for(const n of N)if(n.rec){const o=$('useBp').value==='1'?S.o
 const LIVE=new Set(['rev','bpc','qty','side','stax','brk','jobOn','rnd','mc','mt','rc','rt','useBp']);
 $('cfg').addEventListener('input',e=>{const id=e.target.id;if(!LIVE.has(id)||e.target.closest('#dt')||!ROOT||!ROOT.kids)return;
   if(id==='qty')ROOT.q0=+e.target.value||1;if(id==='useBp')applyMe();refresh()});
+$('stb').addEventListener('input',()=>{applyFees();if(ROOT&&ROOT.kids)refresh()});
 $('sys').addEventListener('change',async()=>{if(!ROOT||!ROOT.kids)return;for(const g in G)await setGs(g);refresh()});
 $('cp').onclick=async()=>{try{await navigator.clipboard.writeText($('mb').value)}catch(e){$('mb').select();document.execCommand('copy')}$('cpm').textContent='복사됨 — 게임의 멀티바이 창에 붙여넣기'};
 $('go').onclick=run;finishLogin();
