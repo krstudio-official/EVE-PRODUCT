@@ -30,7 +30,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 5px;border-bottom:1p
 
 <div class="box"><button id="login">EVE 로그인</button> <span class="mut" id="auth">미로그인</span></div>
 
-<div class="box"><h2>기본 설정</h2>
+<div class="box" id="cfg"><h2>기본 설정 <span class="mut">(수량·세율·작업비·ME 등은 바꾸면 바로 반영, 품목은 계산 버튼)</span></h2>
 <div class="g">
 <label>품목(영문명/ID)<input id="item" value="Lachesis"></label>
 <label>수량(개)<input id="qty" type="number" value="21" min="1"></label>
@@ -232,6 +232,11 @@ async function run(){try{
   reg(ROOT);log('하위 품목·가격 조회 중…');await prices([ROOT.id]);await expand(ROOT);
   if(S.fail.size)S.errs.add(`레시피 조회 실패 ${S.fail.size}건 — 해당 품목은 구매로 처리됨. 다시 계산하면 실패분만 재시도합니다.`);
   draw();$('pfbox').style.display='block';$('shop').style.display='block';refresh();log('완료')}catch(e){log('오류: '+e.message)}}
+function applyMe(){for(const n of N)if(n.rec){const o=$('useBp').value==='1'?S.owned[n.rec.bp]:undefined;n.me=o!==undefined?o:dv(n.g,'me');const el=$('i'+n.i+'me');if(el)el.value=n.me}}
+const LIVE=new Set(['qty','side','stax','brk','jobOn','rnd','mc','mt','rc','rt','useBp']);
+$('cfg').addEventListener('input',e=>{const id=e.target.id;if(!LIVE.has(id)||e.target.closest('#dt')||!ROOT||!ROOT.kids)return;
+  if(id==='qty')ROOT.q0=+e.target.value||1;if(id==='useBp')applyMe();refresh()});
+$('sys').addEventListener('change',async()=>{if(!ROOT||!ROOT.kids)return;for(const g in G)await setGs(g);refresh()});
 $('cp').onclick=async()=>{try{await navigator.clipboard.writeText($('mb').value)}catch(e){$('mb').select();document.execCommand('copy')}$('cpm').textContent='복사됨 — 게임의 멀티바이 창에 붙여넣기'};
 $('go').onclick=run;finishLogin();
 </script></body></html>
