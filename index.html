@@ -40,6 +40,7 @@ details{margin:6px 0}summary{cursor:pointer;padding:4px 0}details table{margin-b
 <label>판매세 %<input id="stax" type="number" step="0.01" value="3.6"></label>
 <label>브로커비 %<input id="brk" type="number" step="0.01" value="0"></label>
 <label>작업 비용(설치비)<select id="jobOn"><option value="1">포함</option><option value="0">제외</option></select></label>
+<label>제품 판매 가격<select id="rev"><option value="sell">Jita 매도가</option><option value="buy">Jita 매수가</option></select></label>
 <label>최종품 BPC 최대 런 (0=제한 없음)<input id="bpc" type="number" min="0" value="3"></label>
 <label>올림 방식<select id="rnd"><option value="1">시트식(단계별)</option><option value="0">게임식(한 번)</option></select></label>
 <label>로그인 ME 사용<select id="useBp"><option value="1">사용</option><option value="0">안 함</option></select></label>
@@ -59,6 +60,7 @@ details{margin:6px 0}summary{cursor:pointer;padding:4px 0}details table{margin-b
 <p><button id="ea">모두 펼치기 (끝 단계까지)</button> <button id="ec">모두 구매로 접기</button> <button id="ef">연료 블록·R.A.M. 구매로</button></p>
 <div id="tree"></div>
 <div class="box" id="shop" style="display:none"><h2>통합 생산 계획 — 겹치는 품목을 합쳐서 한 번에 생산 (단계별 작업과 투입 재료)</h2><div id="plan"></div>
+<h2>비용 종합 (단계별 지불 비용)</h2><div id="cs"></div>
 <h2>통합 구매 리스트 (노드 표시 가격 기준, Jita 4-4)</h2>
 <button id="cp">멀티바이 복사</button> <span class="mut" id="cpm"></span>
 <textarea id="mb" readonly rows="5" style="width:100%;margin:8px 0;box-sizing:border-box"></textarea><div style="overflow-x:auto"><table id="sl"></table></div></div>
@@ -208,8 +210,9 @@ function plan(sd){
   for(const id of ord){const x=it[id];if(!x||!x.made)continue;const q=need[id]||0;if(!q)continue;const runs=Math.ceil(q/x.rec.out),M=+$('bpc').value||0,nj=x.top&&M&&runs>M?Math.ceil(runs/M):1;let eiv=0;
     const mats=x.rec.mats.map(m=>{const t=mqs(m.q,runs,x);need[m.id]=(need[m.id]||0)+t;eiv+=(S.adj[m.id]||0)*m.q*runs;return{id:m.id,q:t}});
     const re=x.rec.act==='11',a=re?'r':'m',v=f=>+$(a+f).value||0,gs=S.gs[x.g]||{ix:{},fw:0};
-    const jc=$('jobOn').value==='1'?eiv*(gs.ix[re?'reaction':'manufacturing']||0)*(1-v('c')/100)*Math.pow(0.9,gs.fw)+eiv*(v('t')+4)/100:0;
-    jt+=jc;jobs.push({id,g:x.g,q,runs,nj,prod:runs*x.rec.out,jc,mats})}
+    const on=$('jobOn').value==='1',ic=on?eiv*(gs.ix[re?'reaction':'manufacturing']||0)*(1-v('c')/100)*Math.pow(0.9,gs.fw):0,fc=on?eiv*v('t')/100:0,sc=on?eiv*0.04:0,jc=ic+fc+sc;
+    let bm=0;mats.forEach(m=>{const y=it[m.id];if(!(y&&y.made))bm+=m.q*((S.P[m.id]||{})[sd]||0)});
+    jt+=jc;jobs.push({id,g:x.g,q,runs,nj,prod:runs*x.rec.out,jc,ic,fc,sc,bm,mats})}
   const rows=[];let bc=0;for(const id in need){const x=it[id];if(x&&x.made)continue;const u=(S.P[id]||{})[sd]||0,t=u*need[id];bc+=t;rows.push({id,q:need[id],u,t})}
   rows.sort((a,b)=>b.t-a.t);return{jobs,rows,cost:bc+jt,job:jt,buy:bc}}
 function drawPlan(pl){const nm={};N.forEach(n=>nm[n.id]=n.name||n.id);const nn=id=>nm[id]||S.nm[id]||id;
@@ -218,6 +221,16 @@ function drawPlan(pl){const nm={};N.forEach(n=>nm[n.id]=n.name||n.id);const nn=i
     h+=`<details open><summary><b>${L[g]}</b> — ${js.length}종 · 작업비 ${fmt(js.reduce((a,j)=>a+j.jc,0))}</summary>
     <table><tr><th>생산품</th><th>필요</th><th>런</th><th>생산(잉여)</th><th>작업비</th></tr>${js.map(j=>`<tr><td>${nn(j.id)}</td><td>${fmt(j.q)}</td><td>${fmt(j.runs)}${j.nj>1?` (${j.nj}회 작업)`:''}</td><td>${fmt(j.prod)} (${fmt(j.prod-j.q)})</td><td>${fmt(j.jc)}</td></tr>`).join('')}</table>
     <table><tr><th>투입 재료 합계</th><th>수량</th><th>출처</th></tr>${Object.keys(inp).map(id=>`<tr><td>${nn(id)}</td><td>${fmt(inp[id])}</td><td>${made.has(+id)?'생산':'구매'}</td></tr>`).join('')}</table></details>`}
+  const T={bm:0,ic:0,fc:0,sc:0};let cr='';
+  for(const g of['b','a','c','h','t']){const js=pl.jobs.filter(j=>j.g===g);if(!js.length)continue;const z={bm:0,ic:0,fc:0,sc:0};js.forEach(j=>{for(const k in z)z[k]+=j[k]});for(const k in T)T[k]+=z[k];
+    cr+=`<tr><td>${L[g]}</td><td>${fmt(z.bm)}</td><td>${fmt(z.ic)}</td><td>${fmt(z.fc)}</td><td>${fmt(z.sc)}</td><td>${fmt(z.bm+z.ic+z.fc+z.sc)}</td></tr>`}
+  const pay=T.bm+T.ic+T.fc+T.sc,q=ROOT.q0,rv=$('rev').value,pp=(S.P[ROOT.id]||{})[rv]||0,rev=q*pp,tx=+$('stax').value||0,bk=+$('brk').value||0,st=rev*tx/100,bf=rev*bk/100,pr=rev-st-bf-pay;
+  $('cs').innerHTML=`<table><tr><th>단계</th><th>구매 재료비</th><th>설치비(지수)</th><th>시설세</th><th>SCC 4%</th><th>소계</th></tr>${cr}
+  <tr><td><b>합계</b></td><td><b>${fmt(T.bm)}</b></td><td><b>${fmt(T.ic)}</b></td><td><b>${fmt(T.fc)}</b></td><td><b>${fmt(T.sc)}</b></td><td><b>${fmt(pay)}</b></td></tr></table>
+  <table style="max-width:480px;margin-top:8px"><tr><td><b>최종 지불 비용 (재료 구매 + 설치비·시설세·SCC)</b></td><td><b>${fmt(pay)}</b></td></tr>
+  <tr><td>제품 매출 (${fmt(q)} × ${fmt(pp)})</td><td>${fmt(rev)}</td></tr><tr><td>− 판매세 ${tx}%</td><td>${fmt(st)}</td></tr><tr><td>− 브로커비 ${bk}%</td><td>${fmt(bf)}</td></tr>
+  <tr><td><b>순이익</b></td><td style="color:${pr>=0?'#2a9d4a':'#d33'}"><b>${fmt(pr)}</b></td></tr><tr><td>판매세·브로커비까지 포함한 총 비용</td><td>${fmt(pay+st+bf)}</td></tr></table>
+  <p class="mut">설치비·시설세·SCC는 작업 설치 시, 판매세·브로커비는 판매 시 지불합니다. 앞 단계에서 만든 재료의 비용은 그 단계에 들어 있어 중복 계산하지 않습니다.${$('jobOn').value==='1'?'':' (작업 비용 "제외" 상태)'}</p>`;
   $('plan').innerHTML=h||'<span class="mut">제작으로 설정된 단계가 없습니다.</span>';
   $('mb').value=pl.rows.map(r=>nn(r.id)+' '+r.q).join('\n');
   $('sl').innerHTML='<tr><th>품목</th><th>수량</th><th>단가</th><th>합계</th></tr>'+pl.rows.map(r=>`<tr><td>${nn(r.id)}</td><td>${fmt(r.q)}</td><td>${r.u?r.u.toLocaleString('ko-KR',{maximumFractionDigits:2}):'⚠ 주문 없음'}</td><td>${fmt(r.t)}</td></tr>`).join('')+`<tr><td><b>구매 합계</b></td><td></td><td></td><td><b>${fmt(pl.buy)}</b></td></tr>`}
@@ -259,7 +272,7 @@ async function run(){try{
   if(S.fail.size)S.errs.add(`레시피 조회 실패 ${S.fail.size}건 — 해당 품목은 구매로 처리됨. 다시 계산하면 실패분만 재시도합니다.`);
   draw();$('pfbox').style.display='block';$('shop').style.display='block';refresh();log('완료')}catch(e){log('오류: '+e.message)}}
 function applyMe(){for(const n of N)if(n.rec){const o=$('useBp').value==='1'?S.owned[n.rec.bp]:undefined;n.me=o!==undefined?o:dv(n.g,'me');const el=$('i'+n.i+'me');if(el)el.value=n.me}}
-const LIVE=new Set(['bpc','qty','side','stax','brk','jobOn','rnd','mc','mt','rc','rt','useBp']);
+const LIVE=new Set(['rev','bpc','qty','side','stax','brk','jobOn','rnd','mc','mt','rc','rt','useBp']);
 $('cfg').addEventListener('input',e=>{const id=e.target.id;if(!LIVE.has(id)||e.target.closest('#dt')||!ROOT||!ROOT.kids)return;
   if(id==='qty')ROOT.q0=+e.target.value||1;if(id==='useBp')applyMe();refresh()});
 $('sys').addEventListener('change',async()=>{if(!ROOT||!ROOT.kids)return;for(const g in G)await setGs(g);refresh()});
