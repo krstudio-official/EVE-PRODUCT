@@ -30,7 +30,8 @@ details{margin:6px 0}summary{cursor:pointer;padding:4px 0}details table{margin-b
 <h1>EVE 생산 트리 (RAW 문 소재 → Advanced → T2 Material → 컴포넌트 → T2 함선)</h1>
 
 <div class="box"><button id="login">EVE 로그인</button> <button id="login2" style="background:#666">기본 로그인(블루프린트만)</button> <span class="mut" id="auth">미로그인</span><div class="mut" id="fees"></div>
-<details class="mut"><summary>로그인 설정 (Callback URL / Client ID)</summary>이 앱의 Callback URL: <b id="cb" style="word-break:break-all"></b><br>이 주소가 Client ID에 등록된 Callback URL과 <b>글자 하나까지 같아야</b> 로그인됩니다.<br><label>Client ID<input id="cid" style="width:100%;box-sizing:border-box"></label> <button id="cidsave">저장</button></details></div>
+<details class="mut"><summary>로그인 설정 (Callback URL / Client ID)</summary><label>전송할 Callback URL (포털에 등록한 값과 동일해야 함)<input id="cbin" style="width:100%;box-sizing:border-box"></label>
+<button id="cb1" type="button" style="background:#666">폴더/ 형식</button> <button id="cb2" type="button" style="background:#666">슬래시 제외</button> <button id="cb3" type="button" style="background:#666">index.html 포함</button><br><span id="cbw" style="color:#c33"></span><br>이 주소가 Client ID에 등록된 Callback URL과 <b>글자 하나까지 같아야</b> 로그인됩니다.<br><label>Client ID<input id="cid" style="width:100%;box-sizing:border-box"></label> <button id="cidsave">저장</button></details></div>
 
 <div class="box" id="cfg"><h2>기본 설정 <span class="mut">(수량·세율·작업비·ME 등은 바꾸면 바로 반영, 품목은 계산 버튼)</span></h2>
 <div class="g">
@@ -87,14 +88,19 @@ $('dt').addEventListener('input',e=>{const d=e.target.dataset;if(!d.g||d.f==='sy
 $('dt').addEventListener('change',async e=>{if(e.target.dataset.f!=='sy')return;await setGs(e.target.dataset.g);refresh()});
 
 /* ---------- SSO (PKCE) — 잔여 아이템 계산용으로 유지 ---------- */
-const redirect=location.origin+location.pathname;
+const redirect=(location.origin+location.pathname).replace(/index\.html$/,'');
 const cid=()=>localStorage.getItem('cid')||CID0;
-$('cb').textContent=redirect;$('cid').value=cid();
+$('cbin').value=localStorage.getItem('ru')||redirect;if(!/\/$/.test($('cbin').value))$('cbw').textContent='⚠ 현재 접속 주소가 파일명으로 끝납니다. 파일 이름을 index.html로 바꾸고 폴더 주소로 접속해야 등록한 Callback URL과 같아집니다.';$('cid').value=cid();
+const base=(location.origin+location.pathname).replace(/index\.html$/,'');
+const setRu=v=>{$('cbin').value=v;localStorage.setItem('ru',v)};
+$('cb1').onclick=()=>setRu(base.replace(/\/?$/,'/'));$('cb2').onclick=()=>setRu(base.replace(/\/$/,''));$('cb3').onclick=()=>setRu(base.replace(/\/?$/,'/')+'index.html');
+$('cbin').oninput=()=>localStorage.setItem('ru',$('cbin').value.trim());
 $('cidsave').onclick=()=>{const v=$('cid').value.trim();if(v&&v!==CID0)localStorage.setItem('cid',v);else localStorage.removeItem('cid');$('auth').textContent='Client ID 저장됨 — 다시 로그인하세요.'};
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
-async function doLogin(sc){const ver=b64(crypto.getRandomValues(new Uint8Array(32))),st=b64(crypto.getRandomValues(new Uint8Array(8)));
+const RU=()=>($('cbin').value.trim()||redirect);
+async function doLogin(sc){sessionStorage.setItem('ru',RU());const ver=b64(crypto.getRandomValues(new Uint8Array(32))),st=b64(crypto.getRandomValues(new Uint8Array(8)));
   const ch=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ver)));sessionStorage.setItem('ver',ver);sessionStorage.setItem('state',st);
-  location=`https://login.eveonline.com/v2/oauth/authorize/?response_type=code&redirect_uri=${encodeURIComponent(redirect)}&client_id=${cid()}&scope=${encodeURIComponent(sc)}&state=${st}&code_challenge=${ch}&code_challenge_method=S256`}
+  location=`https://login.eveonline.com/v2/oauth/authorize/?response_type=code&redirect_uri=${encodeURIComponent(RU())}&client_id=${cid()}&scope=${encodeURIComponent(sc)}&state=${st}&code_challenge=${ch}&code_challenge_method=S256`}
 $('login').onclick=()=>doLogin('esi-characters.read_blueprints.v1 esi-skills.read_skills.v1 esi-characters.read_standings.v1');
 $('login2').onclick=()=>doLogin('esi-characters.read_blueprints.v1');
 const SK={acc:16622,br:3446,abr:33467,conn:3359,dip:3357};
@@ -109,11 +115,11 @@ function applyFees(){const c=S.char;if(!c||!c.sk)return;const L=c.sk,acc=L[SK.ac
   $('stax').value=+tax.toFixed(3);$('brk').value=+bf.toFixed(3);
   $('fees').textContent=`스킬·평판 자동 적용: Accounting ${acc} → 판매세 ${tax.toFixed(3)}% · Broker Relations ${br}, 팩션 평판 ${fs.toFixed(2)} / 코프 평판 ${cs.toFixed(2)} (Jita 4-4 기준) → 브로커비 ${bf.toFixed(3)}%`;
   if(ROOT&&ROOT.kids)refresh()}
-async function finishLogin(){const q=new URLSearchParams(location.search);if(q.get('error')){$('auth').textContent='로그인 오류: '+(q.get('error_description')||q.get('error'));history.replaceState({},'',redirect);return}
-  if(!q.get('code'))return;history.replaceState({},'',redirect);
+async function finishLogin(){const q=new URLSearchParams(location.search);if(q.get('error')){$('auth').textContent='로그인 오류: '+(q.get('error_description')||q.get('error'));history.replaceState({},'',location.pathname);return}
+  if(!q.get('code'))return;history.replaceState({},'',location.pathname);
   if(q.get('state')!==sessionStorage.getItem('state'))return $('auth').textContent='state 불일치';
   try{const t=await j('https://login.eveonline.com/v2/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-      body:new URLSearchParams({grant_type:'authorization_code',code:q.get('code'),client_id:cid(),code_verifier:sessionStorage.getItem('ver')})});
+      body:new URLSearchParams({grant_type:'authorization_code',code:q.get('code'),client_id:cid(),redirect_uri:sessionStorage.getItem('ru')||redirect,code_verifier:sessionStorage.getItem('ver')})});
     const p=JSON.parse(atob(t.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))),id=p.sub.split(':')[2];
     $('auth').textContent=`로그인됨: ${p.name} — 블루프린트 불러오는 중…`;let pg=1,pages=1;
     while(pg<=pages){const r=await fetch(`${ESI}/characters/${id}/blueprints/?page=${pg}`,{headers:{Authorization:'Bearer '+t.access_token}});
