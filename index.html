@@ -30,7 +30,7 @@ details{margin:6px 0}summary{cursor:pointer;padding:4px 0}details table{margin-b
 </style></head><body>
 <h1>EVE 생산 트리 (RAW 문 소재 → Advanced → T2 Material → 컴포넌트 → T2 함선)</h1>
 
-<div class="box"><button id="login">EVE 로그인</button> <span class="mut">요청 권한: 블루프린트 + <label style="display:inline"><input type="checkbox" id="sc2" checked> 스킬·평판</label> <label style="display:inline"><input type="checkbox" id="sc3" checked> 자산(개인·회사)</label> <label style="display:inline"><input type="checkbox" id="sc4" checked> 건물 검색</label></span> <span class="mut" id="auth">미로그인</span><div class="mut" id="fees"></div>
+<div class="box"><button id="login">EVE 로그인</button> <span class="mut">요청 권한: 블루프린트 + <label style="display:inline"><input type="checkbox" id="sc2" checked> 스킬·평판</label> <label style="display:inline"><input type="checkbox" id="sc3" checked> 자산(개인·회사)</label> <label style="display:inline"><input type="checkbox" id="sc4"> 건물 검색(앱에 스코프 등록 필요)</label></span> <span class="mut" id="auth">미로그인</span><div class="mut" id="fees"></div>
 <div class="g" style="margin-top:6px"><label>보유 재고 반영<select id="stk"><option value="0">사용 안 함</option><option value="char">개인 자산</option><option value="corp">회사 자산</option><option value="both">개인 + 회사</option></select></label>
 <label>보관 위치<select id="stloc"><option value="">전체 위치</option></select></label></div><div class="mut" id="stinfo">로그인(자산 권한 포함)하면 보유 재료를 불러옵니다. 재고는 아래 표(통합 생산 계획·구매 리스트)에서 필요량에서 빼서 계산합니다.</div>
 <details class="mut"><summary>로그인 설정 (Callback URL / Client ID)</summary><label>전송할 Callback URL (포털에 등록한 값과 동일해야 함)<input id="cbin" style="width:100%;box-sizing:border-box"></label>
