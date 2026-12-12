@@ -79,13 +79,14 @@ const SDE_URLS=['https://sde.evetech.net/tranquility/latest/blueprints.jsonl','h
 const $=i=>document.getElementById(i),fmt=n=>Math.round(n).toLocaleString('ko-KR'),log=m=>$('log').textContent=m;
 async function j(u,o){const r=await fetch(u,o);if(!r.ok)throw new Error(r.status+' '+u);return r.json()}
 const post=(p,b)=>j(ESI+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
-const S={fwm:null,errs:new Set(),fail:new Set(),rec:{},P:{},nm:{},owned:{},adj:null,idx:null,gs:{},sc:{},top:0,sde:null,src:''};let N=[],ROOT=null,J=0;
+const S={man:{},fwm:null,errs:new Set(),fail:new Set(),rec:{},P:{},nm:{},owned:{},adj:null,idx:null,gs:{},sc:{},top:0,sde:null,src:''};let N=[],ROOT=null,J=0;
 const G={b:['Advanced 반응<br>(RAW 문 소재→Advanced)',0,0,2.4],a:['T2 Material 반응<br>(Advanced→T2 Material)',0,0,2.4],c:['T2 컴포넌트 제조',10,1,4.56],h:['T1 선체 제조(미네랄)',10,1,3.8],t:['T2 함선 조립',3,1,4.56]};
-$('dt').innerHTML='<tr><th></th><th>ME%</th><th>역할%</th><th>리그%</th><th>성계</th><th>건물 (종류 - 이름)</th><th>FW할인%</th><th>지수·FW 상태</th></tr>'+Object.entries(G).map(([g,v])=>`<tr><td>${v[0]}</td>${['me','ro','ri'].map((f,i)=>`<td><input type="number" step="any" data-g="${g}" data-f="${f}" value="${v[i+1]}"></td>`).join('')}<td><input data-g="${g}" data-f="sy" placeholder="기본 성계" style="width:92px"></td><td><select data-g="${g}" data-f="fs" id="fs${g}" style="max-width:230px"><option value="">직접 입력</option></select></td><td><input type="number" min="0" max="100" step="0.1" data-g="${g}" data-f="fw" value="0" style="width:54px"></td><td id="gi${g}" class="mut" style="text-align:left;min-width:170px"></td></tr>`).join('');
+$('dt').innerHTML='<tr><th></th><th>ME%</th><th>역할%</th><th>리그%</th><th>성계</th><th>건물 (종류 - 이름)</th><th>FW할인%</th><th>작업비 절감%</th><th>시설세%</th><th>지수·FW 상태</th></tr>'+Object.entries(G).map(([g,v])=>`<tr><td>${v[0]}</td>${['me','ro','ri'].map((f,i)=>`<td><input type="number" step="any" data-g="${g}" data-f="${f}" value="${v[i+1]}"></td>`).join('')}<td><input data-g="${g}" data-f="sy" placeholder="기본 성계" style="width:92px"></td><td><select data-g="${g}" data-f="fs" id="fs${g}" style="max-width:230px"><option value="">직접 입력</option></select></td><td><input type="number" min="0" max="100" step="0.1" data-g="${g}" data-f="fw" value="0" style="width:54px"></td><td><input type="number" step="0.01" placeholder="자동" data-g="${g}" data-f="cb" style="width:58px"></td><td><input type="number" step="0.01" placeholder="자동" data-g="${g}" data-f="tx" style="width:58px"></td><td id="gi${g}" class="mut" style="text-align:left;min-width:170px"></td></tr>`).join('');
 const dv=(g,f)=>+document.querySelector(`[data-g=${g}][data-f=${f}]`).value||0;
 const FAC={500001:'칼다리',500002:'민마타',500003:'아마르',500004:'갈란테'};
 async function loadIdx(){if(S.idx)return;const m={};for(const x of await j(ESI+'/industry/systems/')){m[x.solar_system_id]={};for(const c of x.cost_indices)m[x.solar_system_id][c.activity]=c.cost_index}S.idx=m}
 async function loadFW(){if(S.fwm)return;S.fwm={};try{for(const x of await j(ESI+'/fw/systems/'))S.fwm[x.solar_system_id]=x}catch(e){}}
+const bon=(g,gs,k,d)=>{const m=(S.man[g]||{})[k];return m!==undefined?m:gs[k]!==undefined?gs[k]:d};
 async function setGs(g){const nm=document.querySelector(`[data-g=${g}][data-f=sy]`).value.trim()||$('sys').value.trim(),el=$('gi'+g);
   try{await loadIdx();await loadFW()}catch(e){if(el)el.textContent='지수 조회 실패: '+e.message;return}
   const r=S.sc[nm.toLowerCase()]||(S.sc[nm.toLowerCase()]=await resolve(nm,'system'));
@@ -132,6 +133,7 @@ async function applyFac(g,fid){const x=S.gs[g];if(!x)return;
   if(f.tax!==undefined)x.tx=f.tax<=1?f.tax*100:f.tax;else delete x.tx;
   x.fnote=`건물 반영: 재료 역할 ${b[0]}%${known?'':'(종류 미등록·직접 입력)'} · 리그 ${used?rm.toFixed(2)+'% ('+used+'개 인식, 보안 '+sec.toFixed(1)+')':'정보 없음·직접 입력'} · 작업비 절감 ${x.cb!==undefined?x.cb.toFixed(2)+'%':'전역값'} · 시설세 ${x.tx!==undefined?x.tx.toFixed(2)+'%':'전역값'}`;showGs(g)}
 $('dt').addEventListener('input',e=>{const d=e.target.dataset;if(!d.g||d.f==='sy'||d.f==='fs')return;
+  if(d.f==='cb'||d.f==='tx'){(S.man[d.g]=S.man[d.g]||{})[d.f]=e.target.value===''?undefined:+e.target.value;return refresh()}
   if(d.f==='fw'){if(S.gs[d.g])S.gs[d.g].fw=+e.target.value||0;return refresh()}
   for(const n of N)if(n.g===d.g){n[d.f]=+e.target.value||0;const el=$('i'+n.i+d.f);if(el)el.value=e.target.value}refresh()});
 $('dt').addEventListener('change',async e=>{const d=e.target.dataset;if(d.f==='fs'){await applyFac(d.g,e.target.value);refresh()}else if(d.f==='sy'){await setGs(d.g);refresh()}});
@@ -279,7 +281,7 @@ function calc(n,qty,sd,act){
   const runs=Math.ceil(qty/n.rec.out),mk=act&&n.mode==='make';let eiv=0,sum=0;
   for(const k of n.kids){eiv+=(S.adj[k.id]||0)*k.base*runs;sum+=calc(k,mqs(k.base,runs,n),sd,mk)}
   const re=n.rec.act==='11',a=re?'r':'m',v=f=>+$(a+f).value||0;
-  const gs=S.gs[n.g]||{ix:{},fw:0},job=$('jobOn').value==='1'?eiv*(gs.ix[re?'reaction':'manufacturing']||0)*(1-(gs.cb!==undefined?gs.cb:v('c'))/100)*(1-gs.fw/100)+eiv*((gs.tx!==undefined?gs.tx:v('t'))+4)/100:0;
+  const gs=S.gs[n.g]||{ix:{},fw:0},job=$('jobOn').value==='1'?eiv*(gs.ix[re?'reaction':'manufacturing']||0)*(1-bon(n.g,gs,'cb',v('c'))/100)*(1-gs.fw/100)+eiv*(bon(n.g,gs,'tx',v('t'))+4)/100:0;
   r.runs=runs;r.job=job;r.make=sum+job;if(n.mode==='make'){r.cost=r.make;if(mk)J+=job}return r.cost}
 function refresh(){if(!ROOT||!ROOT.kids)return;const side=$('side').value,out={};
   const BM=+$('bpc').value||0,RR=Math.ceil(ROOT.q0/ROOT.rec.out),TQ=(BM&&RR>BM)?BM*ROOT.rec.out:ROOT.q0,NJ=(BM&&RR>BM)?Math.ceil(RR/BM):1;
@@ -306,7 +308,7 @@ function plan(sd){
   for(const id of ord){const x=it[id];if(!x||!x.made)continue;const q0=need[id]||0,have=id==ROOT.id?0:Math.min(q0,stk[id]||0),q=q0-have;if(!q)continue;const runs=Math.ceil(q/x.rec.out),M=+$('bpc').value||0,nj=x.top&&M&&runs>M?Math.ceil(runs/M):1;let eiv=0;
     const mats=x.rec.mats.map(m=>{const t=mqs(m.q,runs,x);need[m.id]=(need[m.id]||0)+t;eiv+=(S.adj[m.id]||0)*m.q*runs;return{id:m.id,q:t}});
     const re=x.rec.act==='11',a=re?'r':'m',v=f=>+$(a+f).value||0,gs=S.gs[x.g]||{ix:{},fw:0};
-    const on=$('jobOn').value==='1',ic=on?eiv*(gs.ix[re?'reaction':'manufacturing']||0)*(1-(gs.cb!==undefined?gs.cb:v('c'))/100)*(1-gs.fw/100):0,fc=on?eiv*(gs.tx!==undefined?gs.tx:v('t'))/100:0,sc=on?eiv*0.04:0,jc=ic+fc+sc;
+    const on=$('jobOn').value==='1',ic=on?eiv*(gs.ix[re?'reaction':'manufacturing']||0)*(1-bon(x.g,gs,'cb',v('c'))/100)*(1-gs.fw/100):0,fc=on?eiv*bon(x.g,gs,'tx',v('t'))/100:0,sc=on?eiv*0.04:0,jc=ic+fc+sc;
     let bm=0;mats.forEach(m=>{const y=it[m.id];if(!(y&&y.made))bm+=m.q*((S.P[m.id]||{})[sd]||0)});
     jt+=jc;jobs.push({id,g:x.g,q,q0,have,runs,nj,bpc:M,split:nj>1?`${M}런 × ${Math.floor(runs/M)}회`+(runs%M?` + ${runs%M}런 × 1회`:''):'',prod:runs*x.rec.out,jc,ic,fc,sc,bm,mats})}
   jobs.forEach(j=>{j.bm=0;j.mats.forEach(m=>{const y=it[m.id];if(!(y&&y.made)){const nd=need[m.id]||1,hv=Math.min(nd,stk[m.id]||0);j.bm+=m.q*((S.P[m.id]||{})[sd]||0)*(nd-hv)/nd}})});
