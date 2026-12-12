@@ -33,6 +33,7 @@ details{margin:6px 0}summary{cursor:pointer;padding:4px 0}details table{margin-b
 <div class="box"><button id="login">EVE 로그인</button> <span class="mut">요청 권한: 블루프린트 + <label style="display:inline"><input type="checkbox" id="sc2" checked> 스킬·평판</label> <label style="display:inline"><input type="checkbox" id="sc3" checked> 자산(개인·회사)</label> <label style="display:inline"><input type="checkbox" id="sc4"> 건물 검색(앱에 스코프 등록 필요)</label></span> <span class="mut" id="auth">미로그인</span><div class="mut" id="fees"></div>
 <div class="g" style="margin-top:6px"><label>보유 재고 반영<select id="stk"><option value="0">사용 안 함</option><option value="char">개인 자산</option><option value="corp">회사 자산</option><option value="both">개인 + 회사</option></select></label>
 <label>보관 위치<select id="stloc"><option value="">전체 위치</option></select></label></div><div class="mut" id="stinfo">로그인(자산 권한 포함)하면 보유 재료를 불러옵니다. 재고는 아래 표(통합 생산 계획·구매 리스트)에서 필요량에서 빼서 계산합니다.</div>
+<details class="mut"><summary>요청 스코프 확인·수정 / 연결 테스트</summary>실제로 요청하는 스코프입니다. 오류가 나면 하나씩 지워서 어떤 것이 문제인지 찾으세요.<br><input id="scin" style="width:100%;box-sizing:border-box"><br><button id="login0" type="button" style="background:#666">스코프 없이 로그인 (Client ID·Callback 테스트)</button></details>
 <details class="mut"><summary>로그인 설정 (Callback URL / Client ID)</summary><label>전송할 Callback URL (포털에 등록한 값과 동일해야 함)<input id="cbin" style="width:100%;box-sizing:border-box"></label>
 <button id="cb1" type="button" style="background:#666">폴더/ 형식</button> <button id="cb2" type="button" style="background:#666">슬래시 제외</button> <button id="cb3" type="button" style="background:#666">index.html 포함</button><br><span id="cbw" style="color:#c33"></span><br>이 주소가 Client ID에 등록된 Callback URL과 <b>글자 하나까지 같아야</b> 로그인됩니다.<br><label>Client ID<input id="cid" style="width:100%;box-sizing:border-box"></label> <button id="cidsave">저장</button></details></div>
 
@@ -146,10 +147,12 @@ $('cbin').oninput=()=>localStorage.setItem('ru',$('cbin').value.trim());
 $('cidsave').onclick=()=>{const v=$('cid').value.trim();if(v&&v!==CID0)localStorage.setItem('cid',v);else localStorage.removeItem('cid');$('auth').textContent='Client ID 저장됨 — 다시 로그인하세요.'};
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
 const RU=()=>($('cbin').value.trim()||redirect);
-async function doLogin(sc){sessionStorage.setItem('ru',RU());const ver=b64(crypto.getRandomValues(new Uint8Array(32))),st=b64(crypto.getRandomValues(new Uint8Array(8)));
+async function doLogin(sc){sessionStorage.setItem('ru',RU());sessionStorage.setItem('sc',sc);const ver=b64(crypto.getRandomValues(new Uint8Array(32))),st=b64(crypto.getRandomValues(new Uint8Array(8)));
   const ch=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ver)));sessionStorage.setItem('ver',ver);sessionStorage.setItem('state',st);
   location=`https://login.eveonline.com/v2/oauth/authorize/?response_type=code&redirect_uri=${encodeURIComponent(RU())}&client_id=${cid()}&scope=${encodeURIComponent(sc)}&state=${st}&code_challenge=${ch}&code_challenge_method=S256`}
-$('login').onclick=()=>doLogin([...new Set(['esi-characters.read_blueprints.v1'].concat($('sc2').checked?['esi-skills.read_skills.v1','esi-characters.read_standings.v1']:[],$('sc3').checked?['esi-assets.read_assets.v1','esi-assets.read_corporation_assets.v1','esi-universe.read_structures.v1']:[],$('sc4').checked?['esi-search.search_structures.v1','esi-universe.read_structures.v1']:[]))].join(' '));
+const calcSc=()=>([...new Set(['esi-characters.read_blueprints.v1'].concat($('sc2').checked?['esi-skills.read_skills.v1','esi-characters.read_standings.v1']:[],$('sc3').checked?['esi-assets.read_assets.v1','esi-assets.read_corporation_assets.v1','esi-universe.read_structures.v1']:[],$('sc4').checked?['esi-search.search_structures.v1','esi-universe.read_structures.v1']:[]))].join(' '));
+const syncSc=()=>{$('scin').value=calcSc()};['sc2','sc3','sc4'].forEach(x=>$(x).addEventListener('change',syncSc));syncSc();
+$('login').onclick=()=>doLogin($('scin').value.trim());$('login0').onclick=()=>doLogin('');
 const SK={acc:16622,br:3446,abr:33467,conn:3359,dip:3357};
 async function loadChar(tok,id){const H={headers:{Authorization:'Bearer '+tok}},c={};
   try{const sk=await j(`${ESI}/characters/${id}/skills/`,H),L={};sk.skills.forEach(x=>L[x.skill_id]=x.active_skill_level??x.trained_skill_level);c.sk=L}catch(e){S.errs.add('스킬 조회 실패 — 로그아웃 후 다시 로그인해 새 권한을 허용하세요: '+e.message)}
@@ -185,6 +188,7 @@ async function finishLogin(){const q=new URLSearchParams(location.search);if(q.g
   try{const t=await j('https://login.eveonline.com/v2/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
       body:new URLSearchParams({grant_type:'authorization_code',code:q.get('code'),client_id:cid(),redirect_uri:sessionStorage.getItem('ru')||redirect,code_verifier:sessionStorage.getItem('ver')})});
     const p=JSON.parse(atob(t.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))),id=p.sub.split(':')[2];
+    if(!sessionStorage.getItem('sc')){$('auth').textContent=`토큰 발급 성공(${p.name}) — Client ID와 Callback URL은 정상입니다. 스코프를 하나씩 추가해 보세요.`;return}
     $('auth').textContent=`로그인됨: ${p.name} — 블루프린트 불러오는 중…`;let pg=1,pages=1;
     while(pg<=pages){const r=await fetch(`${ESI}/characters/${id}/blueprints/?page=${pg}`,{headers:{Authorization:'Bearer '+t.access_token}});
       pages=+r.headers.get('x-pages')||1;for(const b of await r.json())S.owned[b.type_id]=Math.max(S.owned[b.type_id]??-1,b.material_efficiency);pg++}
