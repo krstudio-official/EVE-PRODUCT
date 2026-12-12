@@ -30,7 +30,7 @@ details{margin:6px 0}summary{cursor:pointer;padding:4px 0}details table{margin-b
 </style></head><body>
 <h1>EVE 생산 트리 (RAW 문 소재 → Advanced → T2 Material → 컴포넌트 → T2 함선)</h1>
 
-<div class="box"><button id="login">EVE 로그인</button> <span class="mut">요청 권한: 블루프린트 + <label style="display:inline"><input type="checkbox" id="sc2" checked> 스킬·평판</label> <label style="display:inline"><input type="checkbox" id="sc3" checked> 자산(개인·회사)</label></span> <span class="mut" id="auth">미로그인</span><div class="mut" id="fees"></div>
+<div class="box"><button id="login">EVE 로그인</button> <span class="mut">요청 권한: 블루프린트 + <label style="display:inline"><input type="checkbox" id="sc2" checked> 스킬·평판</label> <label style="display:inline"><input type="checkbox" id="sc3" checked> 자산(개인·회사)</label> <label style="display:inline"><input type="checkbox" id="sc4" checked> 건물 검색</label></span> <span class="mut" id="auth">미로그인</span><div class="mut" id="fees"></div>
 <div class="g" style="margin-top:6px"><label>보유 재고 반영<select id="stk"><option value="0">사용 안 함</option><option value="char">개인 자산</option><option value="corp">회사 자산</option><option value="both">개인 + 회사</option></select></label>
 <label>보관 위치<select id="stloc"><option value="">전체 위치</option></select></label></div><div class="mut" id="stinfo">로그인(자산 권한 포함)하면 보유 재료를 불러옵니다. 재고는 아래 표(통합 생산 계획·구매 리스트)에서 필요량에서 빼서 계산합니다.</div>
 <details class="mut"><summary>로그인 설정 (Callback URL / Client ID)</summary><label>전송할 Callback URL (포털에 등록한 값과 동일해야 함)<input id="cbin" style="width:100%;box-sizing:border-box"></label>
@@ -80,7 +80,7 @@ async function j(u,o){const r=await fetch(u,o);if(!r.ok)throw new Error(r.status
 const post=(p,b)=>j(ESI+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 const S={fwm:null,errs:new Set(),fail:new Set(),rec:{},P:{},nm:{},owned:{},adj:null,idx:null,gs:{},sc:{},top:0,sde:null,src:''};let N=[],ROOT=null,J=0;
 const G={b:['Advanced 반응<br>(RAW 문 소재→Advanced)',0,0,2.4],a:['T2 Material 반응<br>(Advanced→T2 Material)',0,0,2.4],c:['T2 컴포넌트 제조',10,1,4.56],h:['T1 선체 제조(미네랄)',10,1,3.8],t:['T2 함선 조립',3,1,4.56]};
-$('dt').innerHTML='<tr><th></th><th>ME%</th><th>역할%</th><th>리그%</th><th>성계</th><th>FW할인%</th><th>지수·FW 상태</th></tr>'+Object.entries(G).map(([g,v])=>`<tr><td>${v[0]}</td>${['me','ro','ri'].map((f,i)=>`<td><input type="number" step="any" data-g="${g}" data-f="${f}" value="${v[i+1]}"></td>`).join('')}<td><input data-g="${g}" data-f="sy" placeholder="기본 성계" style="width:92px"></td><td><input type="number" min="0" max="100" step="0.1" data-g="${g}" data-f="fw" value="0" style="width:54px"></td><td id="gi${g}" class="mut" style="text-align:left;min-width:170px"></td></tr>`).join('');
+$('dt').innerHTML='<tr><th></th><th>ME%</th><th>역할%</th><th>리그%</th><th>성계</th><th>건물 (종류 - 이름)</th><th>FW할인%</th><th>지수·FW 상태</th></tr>'+Object.entries(G).map(([g,v])=>`<tr><td>${v[0]}</td>${['me','ro','ri'].map((f,i)=>`<td><input type="number" step="any" data-g="${g}" data-f="${f}" value="${v[i+1]}"></td>`).join('')}<td><input data-g="${g}" data-f="sy" placeholder="기본 성계" style="width:92px"></td><td><select data-g="${g}" data-f="fs" id="fs${g}" style="max-width:230px"><option value="">직접 입력</option></select></td><td><input type="number" min="0" max="100" step="0.1" data-g="${g}" data-f="fw" value="0" style="width:54px"></td><td id="gi${g}" class="mut" style="text-align:left;min-width:170px"></td></tr>`).join('');
 const dv=(g,f)=>+document.querySelector(`[data-g=${g}][data-f=${f}]`).value||0;
 const FAC={500001:'칼다리',500002:'민마타',500003:'아마르',500004:'갈란테'};
 async function loadIdx(){if(S.idx)return;const m={};for(const x of await j(ESI+'/industry/systems/')){m[x.solar_system_id]={};for(const c of x.cost_indices)m[x.solar_system_id][c.activity]=c.cost_index}S.idx=m}
@@ -89,12 +89,51 @@ async function setGs(g){const nm=document.querySelector(`[data-g=${g}][data-f=sy
   try{await loadIdx();await loadFW()}catch(e){if(el)el.textContent='지수 조회 실패: '+e.message;return}
   const r=S.sc[nm.toLowerCase()]||(S.sc[nm.toLowerCase()]=await resolve(nm,'system'));
   if(!r){if(el)el.textContent='성계를 찾지 못함: '+nm;S.gs[g]={ix:{},fw:0};return}
-  const ix=S.idx[r.id]||{},fw=dv(g,'fw'),f=S.fwm[r.id];S.gs[g]={ix,fw,name:r.name};
-  if(el)el.textContent=`${r.name}: 제조 ${((ix.manufacturing||0)*100).toFixed(2)}% · 반응 ${((ix.reaction||0)*100).toFixed(2)}%`+(f?` · FW 성계(점령 ${FAC[f.occupier_faction_id]||f.occupier_faction_id}, ${f.contested})${fw?'':' — 인게임 할인%를 입력'}`:'')}
-$('dt').addEventListener('input',e=>{const d=e.target.dataset;if(!d.g||d.f==='sy')return;
+  const ix=S.idx[r.id]||{},fw=dv(g,'fw'),f=S.fwm[r.id],old=S.gs[g]||{},same=old.sid===r.id;
+  S.gs[g]={ix,fw,name:r.name,sid:r.id,cb:same?old.cb:undefined,tx:same?old.tx:undefined,fnote:same?old.fnote:'',
+    txt:`${r.name}: 제조 ${((ix.manufacturing||0)*100).toFixed(2)}% · 반응 ${((ix.reaction||0)*100).toFixed(2)}%`+(f?` · FW 성계(점령 ${FAC[f.occupier_faction_id]||f.occupier_faction_id}, ${f.contested})${fw?'':' — 인게임 할인%를 입력'}`:'')};
+  showGs(g);if(!same)await fillFac(g,r.id,r.name)}
+const showGs=g=>{const el=$('gi'+g),x=S.gs[g];if(el&&x)el.textContent=x.txt+(x.fnote?' | '+x.fnote:'')};
+
+/* ---------- 건물(구조물): 목록 / 보너스 / 리그 ---------- */
+const FT={35825:[1,3],35826:[1,4],35827:[1,5]};
+const RG={t:/Ship Manufacturing/i,h:/Ship Manufacturing/i,c:/Component Manufacturing/i,a:/React|Composite|Polymer|Biochem|Hybrid/i,b:/React|Composite|Polymer|Biochem|Hybrid/i};
+const esc=x=>String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+Object.assign(S,{fl:{},an:{},ri:{},sec:{},rigs:{}});
+async function facList(sid,sname){if(S.fl[sid])return S.fl[sid];
+  if(!S.facAll)try{S.facAll=await j(ESI+'/industry/facilities/')}catch(e){S.facAll=[]}
+  const m={};S.facAll.filter(f=>f.solar_system_id===sid).forEach(f=>m[f.facility_id]={id:f.facility_id,type:f.type_id,tax:f.tax});
+  const H=S.tok?{headers:{Authorization:'Bearer '+S.tok.t}}:null;
+  if(H)try{const r=await j(`${ESI}/characters/${S.tok.id}/search/?categories=structure&search=${encodeURIComponent(sname)}`,H);for(const id of r.structure||[])if(!m[id])m[id]={id,type:0}}catch(e){}
+  const L=Object.values(m);
+  await pool(L.filter(f=>f.id>1e10),async f=>{if(!H)return;try{const d=await j(`${ESI}/universe/structures/${f.id}/`,H);f.name=d.name;f.type=d.type_id;f.sys=d.solar_system_id}catch(e){}},4);
+  const st=L.filter(f=>f.id<1e10);try{if(st.length)for(const r of await post('/universe/names/',st.map(f=>f.id)))st.find(f=>f.id===r.id).name=r.name}catch(e){}
+  const out=L.filter(f=>f.type&&(f.sys===undefined||f.sys===sid)),tn=[...new Set(out.map(f=>f.type))];
+  try{for(const r of await post('/universe/names/',tn))S.nm[r.id]=r.name}catch(e){}
+  out.forEach(f=>{f.label=`${S.nm[f.type]||'건물'} - ${f.name||'이름 미확인 ('+f.id+')'}`});out.sort((x,y)=>x.label.localeCompare(y.label));return S.fl[sid]=out}
+async function fillFac(g,sid,sname){const el=$('fs'+g);if(!el)return;let L=[];try{L=await facList(sid,sname)}catch(e){}
+  el.innerHTML='<option value="">직접 입력</option>'+L.map(f=>`<option value="${f.id}">${esc(f.label)}</option>`).join('')}
+async function rigInfo(t){if(S.ri[t])return S.ri[t];const d=await j(`${ESI}/universe/types/${t}/`),da=d.dogma_attributes||[];
+  await pool(da.map(a=>a.attribute_id).filter(i=>S.an[i]===undefined),async i=>{try{S.an[i]=(await j(`${ESI}/dogma/attributes/${i}/`)).name||''}catch(e){S.an[i]=''}},6);
+  const val=re=>{const a=da.find(x=>re.test(S.an[x.attribute_id]||''));return a?a.value:0};
+  return S.ri[t]={name:d.name,mat:val(/MatBonus/i),cost:val(/CostBonus/i),hi:val(/hiSec/i)||1,lo:val(/lowSec/i)||1.9,nu:val(/nullSec/i)||2.1}}
+function setGrp(g,f,v){v=+(+v).toFixed(3);const el=document.querySelector(`[data-g=${g}][data-f=${f}]`);if(el)el.value=v;N.forEach(n=>{if(n.g===g){n[f]=v;const e=$('i'+n.i+f);if(e)e.value=v}})}
+async function applyFac(g,fid){const x=S.gs[g];if(!x)return;
+  if(!fid){delete x.cb;delete x.tx;x.fnote='';return showGs(g)}
+  const f=(S.fl[x.sid]||[]).find(z=>String(z.id)===String(fid));if(!f)return;
+  const known=FT[f.type],b=known||[0,0],rigs=S.rigs[f.id]||[];
+  if(S.sec[x.sid]===undefined)try{S.sec[x.sid]=(await j(`${ESI}/universe/systems/${x.sid}/`)).security_status}catch(e){S.sec[x.sid]=0.5}
+  const sec=S.sec[x.sid];let mm=1,cc=1,used=0;
+  for(const t of rigs)try{const r=await rigInfo(t);if(!RG[g].test(r.name))continue;const k=sec>=0.45?r.hi:sec>0?r.lo:r.nu;mm*=1-Math.abs(r.mat)*k/100;cc*=1-Math.abs(r.cost)*k/100;used++}catch(e){}
+  const rm=(1-mm)*100,rc=(1-cc)*100;
+  if(known)setGrp(g,'ro',b[0]);if(used)setGrp(g,'ri',rm);
+  if(known||used)x.cb=100*(1-(1-b[1]/100)*(1-rc/100));else delete x.cb;
+  if(f.tax!==undefined)x.tx=f.tax<=1?f.tax*100:f.tax;else delete x.tx;
+  x.fnote=`건물 반영: 재료 역할 ${b[0]}%${known?'':'(종류 미등록·직접 입력)'} · 리그 ${used?rm.toFixed(2)+'% ('+used+'개 인식, 보안 '+sec.toFixed(1)+')':'정보 없음·직접 입력'} · 작업비 절감 ${x.cb!==undefined?x.cb.toFixed(2)+'%':'전역값'} · 시설세 ${x.tx!==undefined?x.tx.toFixed(2)+'%':'전역값'}`;showGs(g)}
+$('dt').addEventListener('input',e=>{const d=e.target.dataset;if(!d.g||d.f==='sy'||d.f==='fs')return;
   if(d.f==='fw'){if(S.gs[d.g])S.gs[d.g].fw=+e.target.value||0;return refresh()}
   for(const n of N)if(n.g===d.g){n[d.f]=+e.target.value||0;const el=$('i'+n.i+d.f);if(el)el.value=e.target.value}refresh()});
-$('dt').addEventListener('change',async e=>{if(e.target.dataset.f!=='sy')return;await setGs(e.target.dataset.g);refresh()});
+$('dt').addEventListener('change',async e=>{const d=e.target.dataset;if(d.f==='fs'){await applyFac(d.g,e.target.value);refresh()}else if(d.f==='sy'){await setGs(d.g);refresh()}});
 
 /* ---------- SSO (PKCE) — 잔여 아이템 계산용으로 유지 ---------- */
 const redirect=(location.origin+location.pathname).replace(/index\.html$/,'');
@@ -110,7 +149,7 @@ const RU=()=>($('cbin').value.trim()||redirect);
 async function doLogin(sc){sessionStorage.setItem('ru',RU());const ver=b64(crypto.getRandomValues(new Uint8Array(32))),st=b64(crypto.getRandomValues(new Uint8Array(8)));
   const ch=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ver)));sessionStorage.setItem('ver',ver);sessionStorage.setItem('state',st);
   location=`https://login.eveonline.com/v2/oauth/authorize/?response_type=code&redirect_uri=${encodeURIComponent(RU())}&client_id=${cid()}&scope=${encodeURIComponent(sc)}&state=${st}&code_challenge=${ch}&code_challenge_method=S256`}
-$('login').onclick=()=>doLogin(['esi-characters.read_blueprints.v1'].concat($('sc2').checked?['esi-skills.read_skills.v1','esi-characters.read_standings.v1']:[],$('sc3').checked?['esi-assets.read_assets.v1','esi-assets.read_corporation_assets.v1','esi-universe.read_structures.v1']:[]).join(' '));
+$('login').onclick=()=>doLogin([...new Set(['esi-characters.read_blueprints.v1'].concat($('sc2').checked?['esi-skills.read_skills.v1','esi-characters.read_standings.v1']:[],$('sc3').checked?['esi-assets.read_assets.v1','esi-assets.read_corporation_assets.v1','esi-universe.read_structures.v1']:[],$('sc4').checked?['esi-search.search_structures.v1','esi-universe.read_structures.v1']:[]))].join(' '));
 const SK={acc:16622,br:3446,abr:33467,conn:3359,dip:3357};
 async function loadChar(tok,id){const H={headers:{Authorization:'Bearer '+tok}},c={};
   try{const sk=await j(`${ESI}/characters/${id}/skills/`,H),L={};sk.skills.forEach(x=>L[x.skill_id]=x.active_skill_level??x.trained_skill_level);c.sk=L}catch(e){S.errs.add('스킬 조회 실패 — 로그아웃 후 다시 로그인해 새 권한을 허용하세요: '+e.message)}
@@ -127,8 +166,8 @@ async function pages(path,H){const u=p=>`${ESI}${path}?page=${p}`,r=await fetch(
   if(n>1)for(const x of await Promise.all(Array.from({length:n-1},(_,i)=>j(u(i+2),H))))o=o.concat(x);return o}
 const BADFLAG=/^(HiSlot|MedSlot|LoSlot|RigSlot|SubSystem|ServiceSlot|DroneBay|FighterBay|FighterTube|Implant|Booster|Skill|Wardrobe|Capsule)/i;
 function flat(list,src){const by={};list.forEach(a=>by[a.item_id]=a);const out=[];
-  for(const a of list){if(BADFLAG.test(a.location_flag||''))continue;let r=a,k=0;while(r.location_type==='item'&&by[r.location_id]&&k++<8)r=by[r.location_id];out.push({t:a.type_id,q:a.quantity,loc:r.location_id,src})}return out}
-async function loadAssets(){if(!S.tok||!$('sc3').checked&&!S.wantAssets)return;const H={headers:{Authorization:'Bearer '+S.tok.t}},all=[];$('stinfo').textContent='자산 불러오는 중…';
+  for(const a of list){if(/^RigSlot/i.test(a.location_flag||'')){(S.rigs[a.location_id]=S.rigs[a.location_id]||[]).push(a.type_id)}if(BADFLAG.test(a.location_flag||''))continue;let r=a,k=0;while(r.location_type==='item'&&by[r.location_id]&&k++<8)r=by[r.location_id];out.push({t:a.type_id,q:a.quantity,loc:r.location_id,src})}return out}
+async function loadAssets(){if(!S.tok||!$('sc3').checked&&!S.wantAssets)return;const H={headers:{Authorization:'Bearer '+S.tok.t}},all=[];S.rigs={};$('stinfo').textContent='자산 불러오는 중…';
   try{all.push(...flat(await pages(`/characters/${S.tok.id}/assets/`,H),'c'))}catch(e){S.errs.add('개인 자산 조회 실패 — 자산 권한으로 다시 로그인하세요: '+e.message)}
   try{const co=(await j(`${ESI}/characters/${S.tok.id}/`)).corporation_id;all.push(...flat(await pages(`/corporations/${co}/assets/`,H),'o'))}catch(e){S.errs.add('회사 자산 조회 실패 (Director 권한 필요): '+e.message)}
   S.assets=all;await buildLocs()}
@@ -236,7 +275,7 @@ function calc(n,qty,sd,act){
   const runs=Math.ceil(qty/n.rec.out),mk=act&&n.mode==='make';let eiv=0,sum=0;
   for(const k of n.kids){eiv+=(S.adj[k.id]||0)*k.base*runs;sum+=calc(k,mqs(k.base,runs,n),sd,mk)}
   const re=n.rec.act==='11',a=re?'r':'m',v=f=>+$(a+f).value||0;
-  const gs=S.gs[n.g]||{ix:{},fw:0},job=$('jobOn').value==='1'?eiv*(gs.ix[re?'reaction':'manufacturing']||0)*(1-v('c')/100)*(1-gs.fw/100)+eiv*(v('t')+4)/100:0;
+  const gs=S.gs[n.g]||{ix:{},fw:0},job=$('jobOn').value==='1'?eiv*(gs.ix[re?'reaction':'manufacturing']||0)*(1-(gs.cb!==undefined?gs.cb:v('c'))/100)*(1-gs.fw/100)+eiv*((gs.tx!==undefined?gs.tx:v('t'))+4)/100:0;
   r.runs=runs;r.job=job;r.make=sum+job;if(n.mode==='make'){r.cost=r.make;if(mk)J+=job}return r.cost}
 function refresh(){if(!ROOT||!ROOT.kids)return;const side=$('side').value,out={};
   const BM=+$('bpc').value||0,RR=Math.ceil(ROOT.q0/ROOT.rec.out),TQ=(BM&&RR>BM)?BM*ROOT.rec.out:ROOT.q0,NJ=(BM&&RR>BM)?Math.ceil(RR/BM):1;
@@ -263,7 +302,7 @@ function plan(sd){
   for(const id of ord){const x=it[id];if(!x||!x.made)continue;const q0=need[id]||0,have=id==ROOT.id?0:Math.min(q0,stk[id]||0),q=q0-have;if(!q)continue;const runs=Math.ceil(q/x.rec.out),M=+$('bpc').value||0,nj=x.top&&M&&runs>M?Math.ceil(runs/M):1;let eiv=0;
     const mats=x.rec.mats.map(m=>{const t=mqs(m.q,runs,x);need[m.id]=(need[m.id]||0)+t;eiv+=(S.adj[m.id]||0)*m.q*runs;return{id:m.id,q:t}});
     const re=x.rec.act==='11',a=re?'r':'m',v=f=>+$(a+f).value||0,gs=S.gs[x.g]||{ix:{},fw:0};
-    const on=$('jobOn').value==='1',ic=on?eiv*(gs.ix[re?'reaction':'manufacturing']||0)*(1-v('c')/100)*(1-gs.fw/100):0,fc=on?eiv*v('t')/100:0,sc=on?eiv*0.04:0,jc=ic+fc+sc;
+    const on=$('jobOn').value==='1',ic=on?eiv*(gs.ix[re?'reaction':'manufacturing']||0)*(1-(gs.cb!==undefined?gs.cb:v('c'))/100)*(1-gs.fw/100):0,fc=on?eiv*(gs.tx!==undefined?gs.tx:v('t'))/100:0,sc=on?eiv*0.04:0,jc=ic+fc+sc;
     let bm=0;mats.forEach(m=>{const y=it[m.id];if(!(y&&y.made))bm+=m.q*((S.P[m.id]||{})[sd]||0)});
     jt+=jc;jobs.push({id,g:x.g,q,q0,have,runs,nj,bpc:M,split:nj>1?`${M}런 × ${Math.floor(runs/M)}회`+(runs%M?` + ${runs%M}런 × 1회`:''):'',prod:runs*x.rec.out,jc,ic,fc,sc,bm,mats})}
   jobs.forEach(j=>{j.bm=0;j.mats.forEach(m=>{const y=it[m.id];if(!(y&&y.made)){const nd=need[m.id]||1,hv=Math.min(nd,stk[m.id]||0);j.bm+=m.q*((S.P[m.id]||{})[sd]||0)*(nd-hv)/nd}})});
@@ -311,7 +350,7 @@ $('tree').addEventListener('click',e=>{const d=e.target.dataset;if(d.t===undefin
 
 /* ---------- 실행 ---------- */
 async function run(){try{
-  S.errs.clear();S.fail=new Set();S.P={};S.gs={};N=[];ROOT=null;$('tree').innerHTML='';$('pfbox').style.display='none';$('shop').style.display='none';
+  S.errs.clear();S.fail=new Set();S.P={};N=[];ROOT=null;$('tree').innerHTML='';$('pfbox').style.display='none';$('shop').style.display='none';
   const ok=await loadSDE();S.src=ok?'SDE (제조+리액션)':'Fuzzwork (리액션 미지원일 수 있음)';$('sdeUp').style.display=ok?'none':'block';
   if(!ok)S.errs.add('SDE 레시피를 불러오지 못해 Fuzzwork로 대체했습니다. 리액션 단계가 비면 위의 파일 선택으로 blueprints.json을 올려 주세요.');
   log('품목/성계 확인 중…');
